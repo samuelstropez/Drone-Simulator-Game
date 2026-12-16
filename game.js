@@ -64,9 +64,11 @@ for (const [lo, hi] of [
   [-3000, -540],
   [-260, 3000],
 ]) {
+  const roadTexture = asphalt()
+  roadTexture.repeat.set(500, (hi - lo) / 12)
   const terrain = new T.Mesh(
     new T.BoxGeometry(6000, 5, hi - lo),
-    new T.MeshLambertMaterial({ color: 0x636567 }),
+    new T.MeshLambertMaterial({ map: roadTexture }),
   )
   terrain.position.set(0, -2.52, (lo + hi) / 2)
   terrain.receiveShadow = true
@@ -84,7 +86,9 @@ addPalace()
 addSquare()
 addTowerBridge()
 const updateDrone = addDrone()
+const districtLife = buildNeighbourhoods()
 const updatePeople = addPeople()
+const updateTraffic = addTraffic()
 const atlas = document.createElement('canvas')
 atlas.width = atlas.height = 2400
 {
@@ -214,16 +218,11 @@ const sites = {
   1: [66, 70, -369, -159, 31, -220],
   2: [1010, 56, -406, 1190, 24, -400],
   4: [54, 48, -422, 130, 64, -575],
-  5: [10, 2, 48, 17, 1.35, 50],
-  6: [-101, 2.7, -85, -99, 1, -92],
-  7: [4, 1.8, 64, 6.5, 0.85, 59],
   3: [-91, 53, -85, -230, 20, -100],
 }
 function visit(id) {
   start(false)
   if (id == 4) setNight(true)
-  if (id >= 5) setNight(false)
-  if (id == 5) time = 17
   const [x, y, z, tx, ty, tz] = sites[id]
   p.set(x, y, z)
   yaw = Math.atan2(tx - x, z - tz)
@@ -419,6 +418,7 @@ function draw() {
   updateSky?.(time, p)
   updateRiver?.(time, p)
   updatePeople?.(time, p)
+  updateTraffic(time, p)
   chase()
   const target = route[idx].p
   ring.visible = race && running
@@ -441,7 +441,7 @@ function draw() {
       (Math.abs(dy) < 1
         ? 'Level'
         : (dy > 0 ? 'Climb ' : 'Descend ') + Math.abs(dy).toFixed(1) + ' m')
-    : '4 Eye · 5 Shops · 6 Football · 7 Dogs'
+    : '1 Westminster · 2 Bridge · 3 Abbey · 4 Eye'
   el('stats').textContent =
     Math.round(v.length() * 3.6) +
     ' km/h   |   ' +

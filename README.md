@@ -2,11 +2,17 @@
 
 Fly a drone with a third-person chase camera through a stylised London riverside district. Slip through shop doorways, skim past red double-deckers and climb above the Thames for a view of the clock tower and observation wheel.
 
-## After Dark
+## Living London
 
 Hold **W** and drag with the left mouse button to steer. Aim above the horizon to climb or below it to descend. **Space** levels the camera. Release W to hover. You can still use the arrow keys for a vertical lift or descent.
 
-Press **N** to switch between daylight and night. The night view features a violet London Eye, floodlit Westminster, riverside lamps and animated reflections. The activity shortcuts start free flight and select lighting for the scene. Shoppers visit counters and carry bags away, dogs walk beside their owners and two pairs of players pass footballs in Parliament Square.
+Press **N** to switch between daylight and night. The night view features a violet London Eye, floodlit Westminster, riverside lamps and animated reflections.
+
+### Life around the city
+
+Choose Free flight and explore. Visit the counters along the high street, follow joggers on the embankment or look for striped canopies selling produce, flowers and books on the wider streets. Football games take place in neighbourhood parks as well as Parliament Square. People walk dogs, take pictures by the water and wait near buses. No activity selection is required.
+
+The city generator places pedestrian routes using block and pavement boundaries. Nearby routes are animated according to elapsed game time. Distant pedestrians use simpler models, and the game limits the number drawn at once. Routes are scripted, so people may occasionally overlap. Cars and taxis on the bridges and outer roads are scenery without collision physics.
 
 ## Exploring Westminster
 
@@ -56,7 +62,6 @@ Choose a mode from the start screen.
 | Mouse wheel | Zoom the chase camera |
 | 1 / 2 / 3 | Visit Westminster, Tower Bridge or the abbey during free flight |
 | 4 | London Eye at night |
-| 5 / 6 / 7 | Shopping, football or dog walkers in daylight |
 | F | Jump to the aerial viewpoint in free flight |
 | R | Return to the last checkpoint, or the starting position in free flight |
 | Esc | Pause or resume |
