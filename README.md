@@ -1,8 +1,25 @@
 # Skylark — Drone Simulator Game
 
-Fly a drone in first person through a stylised London riverside district. Slip through shop doorways, skim past red double-deckers and climb above the Thames for a view of the clock tower and observation wheel.
+Fly a drone with a third-person chase camera through a stylised London riverside district. Slip through shop doorways, skim past red double-deckers and climb above the Thames for a view of the clock tower and observation wheel.
 
-## Riverside edition
+## Westminster edition
+
+Select a landmark on the menu or use the number keys during free flight. Fly alongside the Palace of Westminster and Big Ben, cross Parliament Square to the abbey, or fly between the twin towers of Tower Bridge. Ferries travel the Thames. Landmark exteriors and the street layout are artistic approximations.
+
+The chase camera moves closer when a wall is behind the drone. Scroll to change its distance. The drone briefly disappears from view in very tight spaces.
+
+### Graphics
+
+Start with Native. Ultra uses 1.5× viewport resolution up to 4K, sharper oblique textures and a 4096-pixel shadow map where supported. The 4K target fits the window aspect ratio within 3840 × 2160. The browser requests a high-performance graphics adapter. Check the FPS readout while flying to choose a setting for your hardware.
+
+### Project files
+
+- `index.html` contains the game menu and heads-up display.
+- `style.css` styles the interface.
+- `game.js` runs controls, physics, camera, map, course and graphics settings.
+- `world.js` builds the environment, drone and animated characters.
+
+## Flight area
 
 The 4.6 km × 4.6 km flight area uses one world unit per metre. Its London-inspired layout is fictional. Explore 50 shops along the starting street, watch 56 animated pedestrians and follow the river to the observation wheel. The wider skyline uses buildings with solid exteriors.
 
@@ -28,6 +45,8 @@ Choose a mode from the start screen.
 | Hold the left mouse button and drag | Turn and look up or down |
 | Hold Shift while moving | Boost speed |
 | Release movement keys | Slow to a hover |
+| Mouse wheel | Zoom the chase camera |
+| 1 / 2 / 3 | Visit Westminster, Tower Bridge or the abbey during free flight |
 | F | Jump to the aerial viewpoint in free flight |
 | R | Return to the last checkpoint, or the starting position in free flight |
 | Esc | Pause or resume |

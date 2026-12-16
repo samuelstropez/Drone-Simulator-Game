@@ -1,0 +1,129 @@
+body:has(section:not([hidden])) :is(aside, footer, #map, #dot) {
+  display: none;
+}
+body {
+  margin: 0;
+  background: #132538;
+  color: white;
+  font: 15px Arial;
+  overflow: hidden;
+  user-select: none;
+}
+canvas {
+  display: block;
+}
+aside,
+section,
+footer,
+#dot,
+#map {
+  position: fixed;
+}
+aside,
+section,
+footer {
+  background: #0a192ce6;
+  padding: 16px 22px;
+  border-radius: 15px;
+  box-shadow: 0 8px 30px #09132a33;
+}
+aside {
+  top: 3%;
+  left: 3%;
+  border-left: 4px solid #6efade;
+}
+b,
+small {
+  color: #72ffe1;
+  letter-spacing: 2px;
+  font: bold 12px monospace;
+}
+h2 {
+  margin: 7px 0;
+}
+#map {
+  right: 3%;
+  bottom: 5%;
+  border-radius: 50%;
+  width: min(20vw, 205px);
+  border: 3px solid #ffffffbf;
+}
+footer {
+  bottom: 5%;
+  left: 3%;
+  font: bold 14px monospace;
+}
+#dot {
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -4px;
+  border: 1px solid black;
+  background: white;
+  border-radius: 50%;
+}
+section {
+  top: 50%;
+  left: 5%;
+  transform: translateY(-50%);
+  padding: 30px;
+  max-height: 78vh;
+  overflow: auto;
+}
+h1 {
+  font: italic 950 clamp(36px, 6vw, 85px)/0.9 Arial;
+  letter-spacing: -4px;
+  margin: 20px 0;
+}
+p {
+  line-height: 1.7;
+  color: #dae6ed;
+}
+button,
+select {
+  font: bold 14px Arial;
+  padding: 12px;
+  border-radius: 9px;
+  background: #72ffe1;
+  border: none;
+  cursor: pointer;
+  margin-right: 5px;
+}
+select,
+button + button {
+  background: #334961;
+  color: white;
+}
+button:hover {
+  background: white;
+  color: #182130;
+}
+
+section {
+  border: 1px solid #ffffff38;
+  background: linear-gradient(125deg, #061829f7, #142737df);
+  backdrop-filter: blur(10px);
+}
+#places {
+  display: flex;
+  gap: 7px;
+  margin: 14px 0 0;
+  flex-wrap: wrap;
+}
+#places button {
+  background: #233e51;
+  color: white;
+  border: 1px solid #7792a4;
+  font-size: 12px;
+  margin: 0;
+}
+#places button:hover {
+  background: #35687d;
+}
+#dot {
+  display: none;
+}
+select {
+  max-width: 150px;
+}
