@@ -4,8 +4,8 @@ function addSky() {
   const haze = new T.Color(0xd8dee0)
   world.background = haze
   world.fog = new T.FogExp2(haze, 0.00087)
-  const key = new T.DirectionalLight(0xffe2b9, 2.65)
-  key.position.set(-121, 184, -232)
+  const key = new T.DirectionalLight(0xffe3bd, 2.84)
+  key.position.set(-121, 184, -232).setLength(485)
   const direction = key.position.clone().normalize()
   key.castShadow = true
   Object.assign(key.shadow.camera, {
@@ -14,17 +14,17 @@ function addSky() {
     top: 144,
     bottom: -144,
     near: 8,
-    far: 560,
+    far: 730,
   })
   key.shadow.camera.updateProjectionMatrix()
   key.shadow.mapSize.set(2048, 2048)
-  key.shadow.normalBias = 0.065
-  key.shadow.bias = -0.00016
+  key.shadow.normalBias = 0.043
+  key.shadow.bias = -0.000083
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
-  world.add(key, new T.HemisphereLight(0xd7edff, 0xd0b3a1, 1.97))
+  world.add(key, new T.HemisphereLight(0xd5e9ff, 0xc5b6ae, 1.77))
 
   const n = 512,
     data = new Uint8Array(n * n),
@@ -67,7 +67,7 @@ function addSky() {
     sunDirection: { value: direction },
     drift: { value: 0 },
     cloudField: { value: clouds },
-    horizon: { value: haze },
+    horizon: { value: world.fog.color },
   }
   const material = new T.ShaderMaterial({
     uniforms,
@@ -93,20 +93,32 @@ function addSky() {
         vec3 d=normalize(ray);
         float h=max(d.y,0.);
         float mu=clamp(dot(d,sunDirection),0.,1.);
-        vec3 daylight=mix(vec3(.34,.58,.84),vec3(.059,.226,.51),pow(h,.56));
-        vec3 light=vec3(1.,.775,.52);
-        daylight+=light*(.125*pow(mu,5.)+.29*pow(mu,46.)+.43*pow(mu,380.));
-        daylight+=vec3(2.4,1.9,1.4)*smoothstep(.99992,.99998,mu);
         vec2 uv=d.xz*vec2(.163,.22)/(h+.046)+vec2(drift,.64);
         float body=cloud(uv);
         float cover=smoothstep(.51,.655,body);
         float relief=clamp(.54+(body-cloud(uv+sunDirection.xz*.015))*4.7,0.,1.);
+        vec3 radiance;
+        if(night>.5){
+          // Low cloud picks up reflected sodium light from the city below.
+          vec3 sky=mix(vec3(.033,.048,.102),vec3(.002,.005,.021),smoothstep(.0,.68,h));
+          vec3 underlit=mix(vec3(.106,.067,.081),vec3(.014,.018,.039),smoothstep(.0,.85,h));
+          float halo=1./(1.+(1.-mu)*165.);
+          float lunarDisc=smoothstep(.999926,.999966,mu);
+          vec3 moon=vec3(.72,.82,1.);
+          radiance=mix(sky,underlit*(.53+relief*.9),cover*.83);
+          radiance+=moon*(.11*halo+.43*halo*halo+1.7*lunarDisc)*(1.-cover*.88);
+          radiance+=vec3(.053,.019,.006)*exp(-h*8.)*(.62+.38*d.x);
+        }else{
+        vec3 daylight=mix(vec3(.34,.58,.84),vec3(.059,.226,.51),pow(h,.56));
+        vec3 light=vec3(1.,.775,.52);
+        daylight+=light*(.125*pow(mu,5.)+.29*pow(mu,46.)+.43*pow(mu,380.));
+        daylight+=vec3(2.4,1.9,1.4)*smoothstep(.99992,.99998,mu);
         vec3 cloudColor=mix(vec3(.39,.474,.594),vec3(1.,.98,.916),relief);
         cloudColor+=light*pow(mu,9.)*(.15+.3*(1.-cover));
-        daylight=mix(daylight,cloudColor,cover*.93);
-        vec3 dusk=mix(vec3(.085,.055,.108),vec3(.003,.005,.025),smoothstep(.0,.52,h));
-        dusk+=cover*vec3(.035,.032,.055)*relief;
-        gl_FragColor=vec4(mix(mix(horizon,daylight,1.-exp(-h*8.8)),dusk,night),1.);
+        radiance=mix(daylight,cloudColor,cover*.93);
+        }
+        // The same haze as the distant buildings continues below the horizon.
+        gl_FragColor=vec4(mix(horizon,radiance,1.-exp(-h*8.8)),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -123,13 +135,110 @@ function addSky() {
 // River, clock tower and observation wheel. All positions are in metres.
 function addRiver() {
   const clock = { value: 0 }
+  // The mirror is projected in world space. Re-use the last capture between
+  // updates so slight movements of the drone do not drag the reflections.
+  const reflectedCamera = new T.PerspectiveCamera()
+  const capture = new T.WebGLRenderTarget(640, 360, { depthBuffer: true })
+  const reflectVP = { value: new T.Matrix4() },
+    reflectionMix = { value: 0 }
+  const forward = new T.Vector3(),
+    clip = new T.Vector4(),
+    corner = new T.Vector4()
+  const plane = new T.Plane(),
+    upward = new T.Vector3(0, 1, 0)
+  const lastView = new T.Quaternion(),
+    lastPoint = new T.Vector3()
+  let lastTime = -1000,
+    lastNight = -1,
+    lastZoom = -1
+  function captureRiver(r, scene, camera) {
+    if (camera === reflectedCamera || !camera.isPerspectiveCamera) return
+    const level = Number(
+      typeof qualityBox === 'undefined' ? 1 : qualityBox.value,
+    )
+    const source = camera.position
+    const range = Math.hypot(
+      Math.max(0, Math.abs(source.z + 400) - 140),
+      source.y + 6.5,
+    )
+    reflectionMix.value =
+      level < 1 ? 0 : 1 - T.MathUtils.smoothstep(range, 200, 360)
+    if (!reflectionMix.value) return
+    const size = level >= 2 ? 960 : 576
+    const age = clock.value - lastTime
+    if (
+      capture.width === size &&
+      age >= 0 &&
+      age < 0.115 &&
+      night.value === lastNight &&
+      lastZoom === camera.projectionMatrix.elements[0] &&
+      lastPoint.distanceToSquared(source) < 16 &&
+      lastView.angleTo(camera.quaternion) < 0.15
+    )
+      return
+    capture.setSize(size, Math.round((size * 9) / 16))
+    lastNight = night.value
+    lastTime = clock.value
+    lastZoom = camera.projectionMatrix.elements[0]
+    lastPoint.copy(source)
+    lastView.copy(camera.quaternion)
+    const mirror = reflectedCamera
+    mirror.position.copy(source)
+    mirror.position.y = -13 - source.y
+    camera.getWorldDirection(forward)
+    forward.y *= -1
+    mirror.up.set(0, 1, 0).applyQuaternion(camera.quaternion)
+    mirror.up.y *= -1
+    mirror.lookAt(forward.add(mirror.position))
+    mirror.updateMatrixWorld()
+    const mat = mirror.projectionMatrix.copy(camera.projectionMatrix),
+      e = mat.elements
+    // A slightly wider capture allows for ripples along the screen edges.
+    e[0] *= 0.87
+    e[5] *= 0.87
+    reflectVP.value.multiplyMatrices(mat, mirror.matrixWorldInverse)
+    // Oblique near clipping removes foundations below the waterline.
+    plane.set(upward, 6.52).applyMatrix4(mirror.matrixWorldInverse)
+    clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant)
+    corner.set(
+      (Math.sign(clip.x) + e[8]) / e[0],
+      (Math.sign(clip.y) + e[9]) / e[5],
+      -1,
+      (1 + e[10]) / e[14],
+    )
+    clip.multiplyScalar(2 / clip.dot(corner))
+    e[2] = clip.x
+    e[6] = clip.y
+    e[10] = clip.z + 1
+    e[14] = clip.w
+    mirror.projectionMatrixInverse.copy(mat).invert()
+    const prior = r.getRenderTarget(),
+      shadow = r.shadowMap.autoUpdate
+    water.visible = false
+    try {
+      r.shadowMap.autoUpdate = false
+      r.setRenderTarget(capture)
+      r.clear()
+      r.render(scene, mirror)
+    } finally {
+      r.setRenderTarget(prior)
+      r.shadowMap.autoUpdate = shadow
+      water.visible = true
+    }
+  }
   const water = new T.Mesh(
     new T.PlaneGeometry(5400, 280),
     new T.ShaderMaterial({
-      uniforms: { clock, night },
-      vertexShader: `varying vec3 point;
-    void main(){point=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);}`,
-      fragmentShader: `uniform float clock,night; varying vec3 point;
+      uniforms: {
+        clock,
+        night,
+        reflectVP,
+        reflectionMix,
+        captureTex: { value: capture.texture },
+      },
+      vertexShader: `varying vec3 point; varying vec4 reflected; uniform mat4 reflectVP;
+    void main(){point=(modelMatrix*vec4(position,1.)).xyz;reflected=reflectVP*vec4(point,1.); gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);}`,
+      fragmentShader: `uniform float clock,night,reflectionMix; uniform sampler2D captureTex; varying vec3 point; varying vec4 reflected; uniform mat4 reflectVP;
     void main(){
       vec3 v=normalize(cameraPosition-point);
       vec2 p=point.xz,grad=vec2(0.);
@@ -172,6 +281,25 @@ function addRiver() {
         dark+=vec3(.89,.43,.07)*exp(-abs(point.x+149.+grad.x*200.)*.008)*exp(-abs(point.z+260.)*.014)*(.06+glint*.47+streak);
         col=dark;
       }
+      if(reflectionMix>0. && reflected.w>0.001){
+        vec2 uv=.5+.5*reflected.xy/reflected.w;
+        vec2 edge=min(uv,1.-uv);
+        float valid=smoothstep(.002,.055,min(edge.x,edge.y));
+        float scale=clamp(150./length(cameraPosition-point),.28,1.35);
+        vec2 offset=vec2(grad.x*.052,grad.y*.137)*scale;
+        vec3 mirror=texture2D(captureTex,uv+offset).rgb;
+        mirror+=texture2D(captureTex,uv+offset*.79+vec2(.0006,.0017)).rgb;
+        mirror+=texture2D(captureTex,uv+offset*1.18-vec2(.0007,.0016)).rgb;
+        mirror/=3.;
+        // Suspended sediment gives shallow water its green-grey tint.
+        float sheen=.18+.58*pow(1.-clamp(dot(n,v),0.,1.),2.);
+        vec3 river=mix(vec3(.036,.078,.067),vec3(.002,.005,.014),night);
+        vec3 surface=mix(river,mirror*vec3(.88,.98,1.),sheen);
+        surface+=vec3(3.5,2.9,1.98)*(shimmer+glow*.35)*(1.-night);
+        surface*=.58+.42*smoothstep(0.,5.,shore);
+        surface*=.47+.53*smoothstep(9.,14.,min(abs(point.x),abs(point.x-1190.)));
+        col=mix(col,surface,valid*reflectionMix*mix(.92,.72,night));
+      }
       gl_FragColor=vec4(mix(col,mix(vec3(.687,.73,.745),vec3(.04,.026,.07),night),1.-exp(-.000000757*dot(cameraPosition-point,cameraPosition-point))),1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -180,6 +308,8 @@ function addRiver() {
   )
   water.rotation.x = -Math.PI / 2
   water.position.set(0, -6.5, -400)
+  water.name = 'Tidal Thames'
+  water.onBeforeRender = captureRiver
   world.add(water)
   const shapes = [[], [], []],
     o = new T.Object3D(),
@@ -518,6 +648,14 @@ function addCity() {
           rect(x + 1, y + 1, 2, 127, '#abc6ce')
           rect(x + 1, y + 101, 62, 2, '#9db5bf')
           rect(x + 3, y + 105, 58, 20, '#4b6370')
+          const pane = g.createLinearGradient(x + 3, y + 3, x + 32, y + 100)
+          pane.addColorStop(0, '#c8e4ff3d')
+          pane.addColorStop(0.48, '#c1e0f20a')
+          pane.addColorStop(1, '#13233752')
+          g.fillStyle = pane
+          g.fillRect(x + 3, y + 4, 59, 96)
+          for (let k = 0; k < 4; k++)
+            rect(x + 4, y + 107 + 4 * k, 56, 1, '#203748')
           if (random() < 0.24) rect(x + 3, y + 4, 59, 94, '#cbdce238')
           if (random() < 0.18) rect(x + 7, y + 16, 47, 2, '#ffe7b2')
         } else {
@@ -532,6 +670,10 @@ function addCity() {
           rect(x + 32, y + 69, 63, 4, '#c5bfae')
           rect(x + 23, y + 111, 82, 6, '#e4d9c4')
           rect(x + 23, y + 117, 82, 4, '#514739')
+          for (let k = 0; k < 9; k++)
+            rect(x + 30 + 8 * k, y + 15, 7, 7, '#a78972')
+          rect(x + 59, y + 11, 12, 13, '#d2bca0')
+          rect(x + 29, y + 115, 70, 2, '#ead3b7')
         }
       }
     const texture = new T.CanvasTexture(c)
@@ -923,6 +1065,150 @@ function addShops() {
       c.fillRect(0, i * 51 + 46, 512, 5)
     }
   })
+  // One atlas for masonry, gold lettering and trade-specific displays. Insetting
+  // each region keeps bilinear samples inside the painted canvas.
+  const atlas = document.createElement('canvas')
+  atlas.width = atlas.height = 2048
+  const brush = atlas.getContext('2d'),
+    regions = new Map()
+  function pack(mat, x, y) {
+    const c = mat.map.image
+    brush.drawImage(c, x, y)
+    regions.set(mat, [
+      (x + 1) / 2048,
+      1 - (y + c.height - 1) / 2048,
+      (c.width - 2) / 2048,
+      (c.height - 2) / 2048,
+    ])
+  }
+  fronts.forEach((a, i) => pack(a, (i % 2) * 1024, Math.floor(i / 2) * 256))
+  signs.forEach((a, i) => pack(a, (i % 2) * 768, 768 + Math.floor(i / 2) * 96))
+  const displays = brands.map((_, id) => {
+    const mat =
+      id === 0
+        ? shelves
+        : texture(512, 256, (g, w, h) => {
+            const gradient = g.createLinearGradient(0, 0, 0, h)
+            gradient.addColorStop(0, '#261910')
+            gradient.addColorStop(1, '#634334')
+            g.fillStyle = gradient
+            g.fillRect(0, 0, w, h)
+            const palette = [
+              '#a34b31',
+              '#c38938',
+              '#cbb180',
+              '#23534f',
+              '#753434',
+              '#575e4c',
+              '#455567',
+            ]
+            for (let j = 0; j < 3; j++) {
+              const y = j * 84 + 77
+              for (let m = 0; m < 12; m++) {
+                const x = m * 42 + 23
+                g.fillStyle = palette[(id * m + 3 * j) % 7]
+                if (id === 1 || id === 3) {
+                  g.fillRect(x - 9, y - 41, 18, 40)
+                  g.fillRect(x - 4, y - 59, 8, 19)
+                  g.fillStyle = '#ddbc7f'
+                  g.fillRect(x - 5, y - 61, 10, 5)
+                  g.fillStyle = '#ede0ba'
+                  g.fillRect(x - 9, y - 33, 18, 17)
+                  g.fillStyle = '#64372a'
+                  g.fillRect(x - 5, y - 29, 10, 3)
+                } else if (id === 5) {
+                  g.fillStyle = '#d99e57'
+                  g.beginPath()
+                  g.ellipse(x, y - 14, 17, 13, 0, 0, 7)
+                  g.fill()
+                  g.fillStyle = '#fae0a2'
+                  for (let k = -1; k <= 1; k++)
+                    g.fillRect(x + k * 7, y - 23, 3, 11)
+                } else if (id === 2) {
+                  g.fillStyle = '#bf7450'
+                  g.fillRect(x - 12, y - 24, 24, 24)
+                  g.fillStyle = '#658048'
+                  g.fillRect(x - 5, y - 43, 10, 19)
+                  for (let k = -1; k <= 1; k++) {
+                    g.fillStyle = ['#c96967', '#e997a1', '#f0d27d'][
+                      (m + j + k + 3) % 3
+                    ]
+                    g.beginPath()
+                    g.arc(x + k * 10, y - 40 - (1 - Math.abs(k)) * 11, 10, 0, 7)
+                    g.fill()
+                  }
+                } else {
+                  g.fillRect(x - 17, y - 44, 34, 43)
+                  g.fillStyle = id === 6 ? '#16191b' : '#d9c29d'
+                  g.beginPath()
+                  g.arc(x, y - 25, 14, 0, 7)
+                  g.fill()
+                  g.fillStyle = '#c78269'
+                  g.fillRect(x - 4, y - 29, 8, 8)
+                }
+              }
+              g.fillStyle = '#bb885c'
+              g.fillRect(0, y, 512, 7)
+              g.fillStyle = '#20170f'
+              g.fillRect(0, y + 7, 512, 5)
+            }
+          })
+    pack(mat, (id % 4) * 512, 1152 + Math.floor(id / 4) * 256)
+    return mat
+  })
+  const atlasMap = new T.CanvasTexture(atlas)
+  atlasMap.colorSpace = T.SRGBColorSpace
+  atlasMap.anisotropy = 8
+  const printed = new T.MeshLambertMaterial({ map: atlasMap })
+  printed.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'attribute vec4 facadeRect;\n' +
+      shader.vertexShader.replace(
+        '#include <uv_vertex>',
+        '#include <uv_vertex>\n vMapUv=facadeRect.xy+vMapUv*facadeRect.zw;',
+      )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+      if(vMapUv.y<0.625) {
+        float letters=step(0.44,vMapUv.y);
+        outgoingLight+=diffuseColor.rgb*vec3(1.,.75,.39)*mix(.26,.8,letters);
+      }
+      #include <opaque_fragment>`,
+    )
+  }
+  const gold = 0xb89551,
+    iron = 0x222a2d
+  const oak = texture(512, 512, (g, w, h) => {
+    g.fillStyle = '#5e3f2a'
+    g.fillRect(0, 0, w, h)
+    for (let i = 0; i < 16; i++)
+      for (let j = -1; j < 4; j++) {
+        let x = j * 128 + ((i * 53) % 128),
+          y = i * 32
+        g.fillStyle = ['#bc9265', '#b1855f', '#b68a65', '#c69764'][
+          (i + j + 4) % 4
+        ]
+        g.fillRect(x, y, 127, 31)
+        g.fillStyle = '#5b3a2427'
+        for (let n = 0; n < 9; n++)
+          g.fillRect(
+            x + ((n * i * 109) % 65),
+            y + ((n * 71 + i) % 30),
+            48 + n,
+            1,
+          )
+      }
+  })
+  oak.map.wrapS = oak.map.wrapT = T.RepeatWrapping
+  oak.map.repeat.set(4, 4)
+  const strips = texture(256, 128, (g, w, h) => {
+    for (let i = 0; i < 16; i++) {
+      g.fillStyle = i % 2 ? '#fff5db' : '#55453a'
+      g.fillRect(i * 16, 0, 16, h)
+    }
+  })
+  const lamps = new T.MeshBasicMaterial({ color: 0xffd790 })
   const glazing = new T.MeshPhongMaterial({
     color: 0x82aabd,
     opacity: 0.29,
@@ -941,9 +1227,13 @@ function addShops() {
         brand = (i + 12 + (side + 1) * 2) % 8,
         paint = brands[brand][2],
         trim = stone[n]
-      function put(material, x, y, d, w, h, l, color, rot = 0) {
+      function put(material, x, y, d, w, h, l, color, rot = 0, tilt = 0) {
+        const region = regions.get(material)
+        if (region) material = printed
         if (!groups.has(material)) groups.set(material, [])
-        groups.get(material).push([side * x, y, z + d, w, h, l, color, rot])
+        groups
+          .get(material)
+          .push([side * x, y, z + d, w, h, l, color, rot, tilt, region])
       }
       function box(x, y, d, w, h, l, color, solid = false, mat = plain) {
         put(mat, x, y, d, w, h, l, color)
@@ -967,6 +1257,14 @@ function addShops() {
       box(18.5, roof + 0.16, 0, 19.46, 0.32, 16, trim, true)
       box(18.5, roof + 0.37, 0, 18.85, 0.12, 15.53, 0x474744)
       box(18.5, roof + 0.78, 0, 6, 0.72, 4, 0x646464, true)
+      // Lead flashing, roof lantern and side parapets.
+      for (const s of [-1, 1]) {
+        box(18.5, roof + 0.66, s * 7.84, 19, 0.51, 0.3, trim)
+        box(18.5, roof + 0.94, s * 7.84, 19, 0.08, 0.39, 0x847b70)
+        box(18.5, roof + 0.67, s * 2.06, 6.03, 0.1, 0.09, iron)
+      }
+      for (let j = -2; j <= 2; j++)
+        box(18.5 + j * 1.1, roof + 1.15, 0, 1, 0.06, 3.78, 0x374b57)
       for (const a of [-1, 1]) {
         box(18.5, 2.08, a * 7.88, 19, 4.16, 0.24, 0xbfaa8b, true)
         box(15, roof + 1, a * 7.25, 2, 1.4, 0.8, 0x846453, true)
@@ -979,10 +1277,49 @@ function addShops() {
           for (let m = -2; m <= 2; m++)
             box(x + a * 0.1, 5.19 + f * 3.6, m * 3.125, 0.27, 0.1, 2.43, trim)
         }
+        box(x + a * 0.14, roof - 0.08, 0, 0.31, 0.15, 16, 0x51443a)
+        box(x + a * 0.22, roof + 0.07, 0, 0.45, 0.14, 16, trim)
+        box(x + a * 0.14, roof / 2, 7.76, 0.15, roof, 0.15, iron)
+        for (let f = 0; f < floors; f++)
+          box(x + a * 0.14, 5.4 + 3.6 * f, 7.76, 0.2, 0.11, 0.22, 0x626567)
         box(x + a * 0.12, 4.66, 0, 0.46, 0.19, 16, trim)
         box(x, 4.07, 0, 0.28, 1.06, 16, paint, true)
         panel(x + a * 0.18, 4.07, 0, 8, 1, a, signs[brand])
         for (const b of [-1, 1]) {
+          // Decorative shopfront panelling, transom mouldings and brass edge trim.
+          box(x + a * 0.14, 0.48, b * 5, 0.04, 0.034, 5.64, gold)
+          box(x + a * 0.14, 0.12, b * 5, 0.04, 0.05, 5.64, iron)
+          box(x + a * 0.149, 1.67, b * 2.12, 0.06, 3.28, 0.058, gold)
+          box(
+            x + a * 0.26,
+            3.02,
+            b * 2.36,
+            0.18,
+            0.46,
+            0.16,
+            0xffffff,
+            false,
+            lamps,
+          )
+          box(x + a * 0.25, 3.28, b * 2.36, 0.28, 0.09, 0.24, iron)
+          box(x + a * 0.25, 2.76, b * 2.36, 0.24, 0.07, 0.24, iron)
+          if ([1, 2, 3, 5].includes(brand)) {
+            // Alternating fabric awnings leave the full 4 m centre open.
+            put(
+              strips,
+              x + a * 0.69,
+              3.13,
+              b * 5,
+              1.25,
+              0.065,
+              5.67,
+              brand === 2 ? 0x92b280 : 0xfad5ac,
+              0,
+              -a * side * 0.37,
+            )
+            box(x + a * 1.28, 2.83, b * 5, 0.07, 0.21, 5.67, paint)
+            box(x + a * 1.28, 2.72, b * 5, 0.08, 0.03, 5.67, gold)
+          }
           wall(side * x, 1.78, z + b * 5, 0.22, 3.56, 6)
           box(x, 0.3, b * 5, 0.25, 0.6, 6, paint)
           box(x, 2, b * 5, 0.045, 2.98, 5.66, 0xffffff, false, glazing)
@@ -1002,21 +1339,57 @@ function addShops() {
           box(x - a * 1.5, 0.47, b * 5, 1.6, 0.94, 4.4, 0x6c4831, true)
           for (let j = -2; j <= 2; j++) {
             const height = 0.2 + rnd() * 0.65
-            box(
-              x - a * 1.5,
-              0.94 + height / 2,
-              b * 5 + j * 0.76,
-              0.5,
-              height,
-              0.51,
-              [0xb87552, 0x9b3528, 0x4a6353, 0xdec89e, 0x283344][j + 2],
-            )
+            const product = [0xb87552, 0x9b3528, 0x4a6353, 0xdec89e, 0x283344][
+              j + 2
+            ]
+            const item = b * 5 + j * 0.76
+            if (brand === 1 || brand === 3) {
+              box(x - a * 1.5, 1.13, item, 0.23, 0.39, 0.23, product)
+              box(x - a * 1.5, 1.41, item, 0.1, 0.18, 0.1, product)
+              box(x - a * 1.5, 1.51, item, 0.12, 0.04, 0.12, gold)
+              box(x - a * 1.5, 1.14, item, 0.24, 0.13, 0.24, 0xf6e5c9)
+            } else if (brand === 2) {
+              box(x - a * 1.5, 1.1, item, 0.36, 0.32, 0.34, 0xb97450)
+              box(x - a * 1.5, 1.31, item, 0.24, 0.25, 0.28, 0x2c633f)
+              box(
+                x - a * 1.5,
+                1.48,
+                item,
+                0.34,
+                0.14,
+                0.34,
+                j % 2 ? 0xf1b392 : 0xf6e9a2,
+              )
+            } else {
+              box(x - a * 1.5, 1.02, item, 0.6, 0.16, 0.51, 0x634838)
+              box(
+                x - a * 1.5,
+                1.11 + height * 0.22,
+                item,
+                0.34,
+                height * 0.44,
+                0.44,
+                product,
+              )
+              box(
+                x - a * 1.5,
+                1.12 + height * 0.44,
+                item,
+                0.35,
+                0.025,
+                0.46,
+                0xffe8bc,
+              )
+            }
           }
         }
+        box(18.5, 3.31, a * 7.73, 18.8, 1.65, 0.09, paint)
+        box(18.5, 2.48, a * 7.1, 17.14, 0.11, 1.05, gold)
+        box(18.5, 2.41, a * 6.72, 17, 0.035, 0.052, 0xffffff, false, lamps)
         box(18.5, 1.2, a * 7.2, 17, 2.4, 0.75, 0x533620, true)
         for (let j = -1; j <= 1; j++)
           put(
-            shelves,
+            displays[brand],
             18.5 + j * 5.55,
             1.22,
             a * 6.81,
@@ -1040,10 +1413,27 @@ function addShops() {
             false,
             light,
           )
-          box(18.5 + j * 2, 1.44, a * 4, 1, 0.5, 0.7, paint)
+          box(18.5 + j * 2, 1.27, a * 4, 1, 0.17, 0.7, paint)
+          box(18.5 + j * 2, 1.38, a * 4, 0.78, 0.07, 0.48, gold)
+          box(18.5 + j * 2, 3.76, a * 4, 0.03, 0.8, 0.03, iron)
+          box(18.5 + j * 2, 3.36, a * 4, 0.57, 0.15, 0.57, paint)
+          box(
+            18.5 + j * 2,
+            3.27,
+            a * 4,
+            0.51,
+            0.06,
+            0.51,
+            0xffffff,
+            false,
+            lamps,
+          )
         }
       }
-      box(18.5, 0.025, 0, 19, 0.05, 15.8, 0x99734f)
+      box(18.5, 0.025, 0, 19, 0.05, 15.8, 0xffffff, false, oak)
+      for (const s of [-1, 1])
+        box(18.5 + s * 8, 0.065, 0, 1.76, 0.02, 3.66, 0x473c32)
+      box(18.5, 4.146, 0, 18.9, 0.02, 15.6, 0xf2ddba)
     }
   const transform = new T.Object3D(),
     color = new T.Color()
@@ -1053,9 +1443,17 @@ function addShops() {
       material,
       list.length,
     )
-    list.forEach(([x, y, z, w, h, l, col, rot], id) => {
+    if (material === printed)
+      board.setAttribute(
+        'facadeRect',
+        new T.InstancedBufferAttribute(
+          new Float32Array(list.flatMap((entry) => entry[9])),
+          4,
+        ),
+      )
+    list.forEach(([x, y, z, w, h, l, col, rot, tilt], id) => {
       transform.position.set(x, y, z)
-      transform.rotation.y = rot
+      transform.rotation.set(0, rot, tilt)
       transform.scale.set(w, h, l || 1)
       transform.updateMatrix()
       mesh.setMatrixAt(id, transform.matrix)
@@ -1072,7 +1470,8 @@ function addStreet() {
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647
   const boxes = [],
     poles = [],
-    leaves = []
+    leaves = [],
+    bulbs = []
   const dark = 0x222932,
     black = 0x141a20,
     white = 0xe7e1cb,
@@ -1083,10 +1482,10 @@ function addStreet() {
   function rod(x, y, z, r, h, c, rx = 0, rz = 0) {
     poles.push([x, y, z, r, h, r, c, rx, 0, rz])
   }
-  function batch(data, geometry) {
+  function batch(data, geometry, emissive = false) {
     const mesh = new T.InstancedMesh(
       geometry,
-      new T.MeshLambertMaterial(),
+      emissive ? new T.MeshBasicMaterial() : new T.MeshLambertMaterial(),
       data.length,
     )
     const temp = new T.Object3D()
@@ -1098,7 +1497,7 @@ function addStreet() {
       mesh.setMatrixAt(i, temp.matrix)
       mesh.setColorAt(i, new T.Color(c))
     })
-    mesh.castShadow = mesh.receiveShadow = true
+    mesh.castShadow = mesh.receiveShadow = !emissive
     world.add(mesh)
   }
   // Draw a tile of aggregate, tyre wear and repaired seams, or flagstones.
@@ -1107,17 +1506,22 @@ function addStreet() {
     c.width = c.height = 768
     const g = c.getContext('2d'),
       pixels = g.createImageData(768, 768)
+    const tyreTracks = Float32Array.from(
+      { length: 768 },
+      (_, x) =>
+        12 * Math.sin(((x - 115) * Math.PI) / 384) ** 6 -
+        4 * Math.cos(x * 0.07),
+    )
+    const rgba = pixels.data
     for (let y = 0, i = 0; y < 768; y++)
       for (let x = 0; x < 768; x++, i += 4) {
-        const wear = Math.pow(Math.sin(((x - 115) * Math.PI) / 384), 6)
         const grey =
-          (paving ? 155 : 66 - 12 * wear) +
-          (random() - 0.5) * (paving ? 22 : 40) +
-          4 * Math.cos(x * 0.07) * Math.sin(y * 0.14)
-        pixels.data.set(
-          [grey + (paving ? 6 : -3), grey, grey + (paving ? -6 : 4), 255],
-          i,
-        )
+          (paving ? 155 : 66 - tyreTracks[x]) +
+          (random() - 0.5) * (paving ? 22 : 40)
+        rgba[i] = grey + (paving ? 6 : -3)
+        rgba[i + 1] = grey
+        rgba[i + 2] = grey + (paving ? -6 : 4)
+        rgba[i + 3] = 255
       }
     g.putImageData(pixels, 0, 0)
     if (paving) {
@@ -1182,20 +1586,41 @@ function addStreet() {
     }
   }
   for (const s of [-1, 1]) {
-    for (let k = 0; k < 2; k++)
-      box(s * (4.64 + k * 0.17), 0.015, -5, 0.084, 0.008, 510, yellow)
+    for (let k = 0; k < 2; k++) {
+      let start = -260
+      for (const end of [...(s === 1 ? [-37, 188] : [-158, 79]), 260]) {
+        const length = end - 10 - start
+        box(
+          s * (4.64 + k * 0.17),
+          0.015,
+          start + length / 2,
+          0.084,
+          0.008,
+          length,
+          yellow,
+        )
+        start = end + 10
+      }
+    }
     for (let z = -259; z < 250; z += 2)
       box(s * 5.05, 0.026, z, 0.22, 0.034, 1.98, 0xbcb7a9)
     for (let z = -247; z < 246; z += 24) {
       const x = s * 5.26
-      if (Math.abs(z - 48) < 3 || Math.abs(z - 16) < 3) continue
+      if (
+        Math.abs(z - 48) < 3 ||
+        Math.abs(z - 16) < 3 ||
+        (s === 1 ? [-37, 188] : [-158, 79]).some(
+          (stop) => Math.abs(z - stop) < 5,
+        )
+      )
+        continue
       wall(x, 3, z, 0.2, 6, 0.2)
       rod(x, 3, z, 0.066, 6, dark)
       rod(x, 0.62, z, 0.13, 1.24, black)
       rod(x, 1.2, z, 0.15, 0.09, dark)
       rod(x - s * 0.65, 6, z, 0.048, 1.45, dark, 0, Math.PI / 2)
       box(x - s * 1.5, 6, z, 0.82, 0.14, 0.38, dark)
-      box(x - s * 1.5, 5.92, z, 0.7, 0.05, 0.32, 0xffefc4)
+      bulbs.push([x - s * 1.5, 5.92, z, 0.7, 0.05, 0.32, 0xffefc4, 0, 0, 0])
       const tz = z + 9
       if (Math.abs(tz - 48) < 5 || Math.abs(tz - 16) < 5) continue
       const tx = s * 7.71
@@ -1238,87 +1663,60 @@ function addStreet() {
       wall(x, 0.5, z + 1, 0.58, 1, 0.58)
     }
   }
-  const canvas = document.createElement('canvas')
-  canvas.width = 512
-  canvas.height = 92
-  const g = canvas.getContext('2d')
-  g.fillStyle = '#101519'
-  g.fillRect(0, 0, 512, 92)
-  g.fillStyle = '#fff5cf'
-  g.font = 'bold 57px Arial'
-  g.fillText('Waterloo', 20, 66)
-  g.font = 'bold 77px Arial'
-  g.fillText('76', 395, 72)
-  const signage = new T.CanvasTexture(canvas)
-  signage.colorSpace = T.SRGBColorSpace
-  const signMaterial = new T.MeshBasicMaterial({ map: signage })
-  function bus(x, z, dir) {
-    const red = 0xc31825,
-      glass = 0x22333d
-    wall(x, 2.15, z, 2.53, 4.3, 11.2)
-    box(x, 2.31, z, 2.5, 3.93, 11.2, red)
-    box(x, 4.31, z, 2.38, 0.09, 11.02, 0xa53237)
-    box(x, 4.415, z - 0.95, 1.62, 0.16, 3.8, 0x7d8080)
-    box(x, 0.39, z, 2.53, 0.22, 11.23, black)
-    for (const height of [1.68, 3.46]) {
-      box(x, height, z, 2.52, 1.19, 11.23, black)
-      for (const s of [-1, 1]) {
-        for (let i = -4; i <= 4; i++)
-          box(x + 1.266 * s, height, z + i * 1.214, 0.024, 1.08, 1.16, glass)
-        box(x, height, z + 5.62 * s, 2.36, 1.075, 0.04, glass)
-      }
-    }
-    for (const s of [-1, 1]) {
-      const side = x + s * 1.26
-      for (const axle of [-3.5, 3.12]) {
-        rod(side, 0.54, z + dir * axle, 0.53, 0.17, black, 0, Math.PI / 2)
-        rod(
-          side + s * 0.1,
-          0.54,
-          z + dir * axle,
-          0.305,
-          0.05,
-          0x797c79,
-          0,
-          Math.PI / 2,
-        )
-        rod(
-          side + s * 0.14,
-          0.54,
-          z + dir * axle,
-          0.155,
-          0.044,
-          dark,
-          0,
-          Math.PI / 2,
-        )
-      }
-      box(x + s * 0.9, 0.68, z + dir * 5.62, 0.39, 0.17, 0.046, 0xffefd1)
-      box(x + s * 1.32, 2.5, z + dir * 5.49, 0.22, 0.4, 0.18, black)
-      box(side, 2.59, z, 0.055, 0.48, 8.75, 0xe9e2cf)
-    }
-    for (const off of [0.25, 4.55])
-      for (const k of [-0.31, 0.31]) {
-        box(x + dir * 1.29, 1.38, z + dir * (off + k), 0.06, 2.08, 0.62, black)
-        box(
-          x + dir * 1.332,
-          1.39,
-          z + dir * (off + k),
-          0.035,
-          1.92,
-          0.51,
-          glass,
-        )
-      }
-    const sign = new T.Mesh(new T.PlaneGeometry(2.21, 0.397), signMaterial)
-    sign.position.set(x, 2.57, z + 5.624 * dir)
-    sign.rotation.y = dir === 1 ? 0 : Math.PI
+  // The poles align with the actual stopping points in the traffic timetable.
+  const face = document.createElement('canvas')
+  face.width = 256
+  face.height = 384
+  const ctx = face.getContext('2d')
+  ctx.fillStyle = '#f7f5ed'
+  ctx.fillRect(0, 0, 256, 384)
+  ctx.fillStyle = '#c6263d'
+  ctx.beginPath()
+  ctx.arc(128, 99, 74, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#fff'
+  ctx.beginPath()
+  ctx.arc(128, 99, 51, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#c6263d'
+  ctx.fillRect(26, 80, 204, 38)
+  ctx.fillStyle = 'white'
+  ctx.textAlign = 'center'
+  ctx.font = 'bold 26px Arial'
+  ctx.fillText('BUS STOP', 128, 108)
+  ctx.fillStyle = '#162638'
+  ctx.fillRect(0, 190, 256, 194)
+  ctx.fillStyle = 'white'
+  ctx.font = 'bold 64px Arial'
+  ctx.fillText('76', 128, 265)
+  ctx.font = 'bold 32px Arial'
+  ctx.fillText('Waterloo', 128, 329)
+  const signMap = new T.CanvasTexture(face)
+  signMap.colorSpace = T.SRGBColorSpace
+  const mat = new T.MeshBasicMaterial({ map: signMap, side: T.DoubleSide })
+  const panel = new T.PlaneGeometry(0.52, 0.78)
+  for (const [s, z] of [
+    [1, -37],
+    [1, 188],
+    [-1, -158],
+    [-1, 79],
+  ]) {
+    const x = 5.24 * s
+    rod(x, 1.65, z, 0.047, 3.3, dark)
+    rod(x, 1.1, z, 0.049, 0.56, 0xbd273b)
+    wall(x, 1.65, z, 0.11, 3.3, 0.11)
+    const sign = new T.Mesh(panel, mat)
+    sign.position.set(x, 3, z + 0.24 * s)
+    sign.rotation.y = (-s * Math.PI) / 2
     world.add(sign)
+    box(s * 4.84, 0.018, z, 0.19, 0.011, 20, yellow)
+    for (let i = -9; i <= 9; i += 2)
+      box(s * 2.02, 0.017, z + i, 0.12, 0.01, 1, yellow)
+    for (const side of [-1, 1])
+      for (const a of [2.45, 3.52, 4.58])
+        box(s * a, 0.017, z + side * 9.97, 0.62, 0.01, 0.12, yellow)
   }
-  bus(3.55, -37, 1)
-  bus(-3.55, 79, -1)
-  bus(-3.55, -158, -1)
-  bus(3.55, 188, 1)
+  batch(bulbs, new T.BoxGeometry(), true)
   batch(boxes, new T.BoxGeometry())
   batch(poles, new T.CylinderGeometry(1, 1, 1, 12))
   batch(leaves, new T.IcosahedronGeometry(1, 0))
@@ -1459,22 +1857,29 @@ function addPeople() {
   })
   return function updatePeople(t, p) {
     meshes.forEach((m) => (m.count = 0))
-    people.forEach((person, i) => pose(person, i))
+    // Reuse the original shoppers, with one path per high-street shop.
+    people.forEach((person, i) => {
+      if (i >= 16 && (i < 32 || i >= 56)) pose(person, i)
+    })
     const local = []
     for (const route of districtLife.nearby(p)) {
       const { x, z, dx, dz, job, offset, pace } = route
       if (Math.abs(x - p.x) > 160 + dx || Math.abs(z - p.z) > 160 + dz) continue
-      const length = Math.hypot(dx, dz),
+      const length = route.length / 2,
         running = job === 'run'
-      const speed = running ? pace * 2.14 : pace
+      const speed = route.speed
       const duration = (2 * length) / speed
-      const lap = duration + (running ? 0.15 : 1.8 + (offset % 4))
+      const lap = duration + route.pause
       const phase = (t + offset) % (lap * 2),
         sign = phase < lap ? 1 : -1
       const u = phase % lap
       const progress = length ? sign * (2 * Math.min(1, u / duration) - 1) : 0
       let X = x + dx * progress,
         Z = z + dz * progress
+      if (route.bridge === 1190) {
+        const arch = Math.abs(Math.abs(Z + 400) - 40)
+        X -= route.sign * 1.64 * (1 - T.MathUtils.smoothstep(arch, 8, 18))
+      }
       if (route.detour)
         Z += 2.6 * T.MathUtils.smoothstep(7 - Math.abs(X - x), 0, 4)
       if (job === 'buy') {
@@ -1534,6 +1939,15 @@ function addPeople() {
         if (job === 'vendor') {
           heading = 0
           shop = true
+        }
+        if (job === 'clerk') {
+          heading = 0
+          shop = true
+        }
+        if (job === 'sit') {
+          heading = (-route.sign * Math.PI) / 2
+          shop = true
+          base -= 0.31
         }
         if (job === 'buy') {
           const q = (t + route.offset) % 14
@@ -1620,7 +2034,7 @@ function addPeople() {
       }
       const dist = (x - p.x) ** 2 + (Z - p.z) ** 2 + p.y * p.y
       if (dist > 160 * 160) return
-      if (dist > 58 ** 2) {
+      if (dist > 45 ** 2) {
         // Small projected silhouettes keep distant crowds inexpensive.
         pivot.rotation.set(0, heading, 0)
         for (const [dy, h, c] of [
@@ -1743,7 +2157,16 @@ function addPeople() {
         }
       }
       const Y = hip + 0.72
-      put(shadow, 0, 0.012, 0, 0.26, 0.008, 0.405, 0x08090b)
+      put(
+        shadow,
+        0,
+        job === 'sit' ? 0.33 : 0.012,
+        0,
+        0.26,
+        0.008,
+        0.405,
+        0x08090b,
+      )
       put(body, sway, hip - 0.066, 0, i % 3 === 0 ? 0.92 : 1, 1, 1, coat, 0.05)
       put(ball, sway, Y - 0.143, 0.033, 0.062, 0.103, 0.059, skin)
       put(head, sway, Y, 0.04, 1, 1, 1, skin)
@@ -1773,13 +2196,17 @@ function addPeople() {
         // Plant each foot for half a stride and bend the knee during recovery.
         const swing = Math.max(0, -Math.sin(a)),
           az =
-            moving *
-              (u < 0.5
-                ? 0.365 - u * 1.46
-                : -0.365 + 0.73 * (2 * u - 1) ** 2 * (5 - 4 * u)) +
-            (side === 1 ? 0.48 * kick : 0)
+            job === 'sit'
+              ? 0.49
+              : moving *
+                  (u < 0.5
+                    ? 0.365 - u * 1.46
+                    : -0.365 + 0.73 * (2 * u - 1) ** 2 * (5 - 4 * u)) +
+                (side === 1 ? 0.48 * kick : 0)
         const ay =
-            0.082 + 0.137 * swing * moving + (side === 1 ? 0.22 * kick : 0),
+            job === 'sit'
+              ? 0.39
+              : 0.082 + 0.137 * swing * moving + (side === 1 ? 0.22 * kick : 0),
           reach = Math.hypot(hip - ay, az)
         const bend = Math.sqrt(Math.max(0.0009, 0.455 ** 2 - reach ** 2 / 4))
         const ky = (hip + ay) / 2 + (bend * az) / reach,
@@ -2831,143 +3258,283 @@ function addEmbankment() {
     world.add(mesh)
   }
 }
-// Emissive accents are batched and only drawn at night.
+// All points in one draw call. The opaque lanterns already exist in the scene.
+// Keep depth testing so light cannot leak through a neighbouring building.
 function addNightLights() {
   const accents = new T.Group()
+  accents.name = 'London after dark'
   world.add(accents)
-  const lamps = [],
-    temp = new T.Object3D()
-  function lamp(x, y, z, w, h, d, color) {
-    lamps.push([x, y, z, w, h, d, color])
+  const positions = [],
+    colours = [],
+    flares = []
+  const tint = new T.Color()
+  function glow(x, y, z, color, span, strength = 1) {
+    positions.push(x, y, z)
+    tint.setHex(color)
+    colours.push(tint.r, tint.g, tint.b)
+    flares.push(span, strength)
   }
+
   for (const radius of [60, 63]) {
     const ring = new T.Mesh(
-      new T.TorusGeometry(radius, 0.62, 6, 160),
-      new T.MeshBasicMaterial({ color: 0xe295ff }),
+      new T.TorusGeometry(radius, 0.31, 6, 160),
+      new T.MeshBasicMaterial({ color: 0xf19bff }),
     )
     ring.position.set(130, 70, -572.6)
     accents.add(ring)
   }
-  for (let i = 0; i < 128; i++) {
-    const a = (i * Math.PI) / 64
-    lamp(130 + 63 * Math.cos(a), 70 + 63 * Math.sin(a), -571, 1, 1, 1, 0xffccff)
+  for (let i = 0; i < 192; i++) {
+    const a = (i * Math.PI) / 96
+    glow(
+      130 + 63 * Math.cos(a),
+      70 + 63 * Math.sin(a),
+      -572,
+      0xe158ff,
+      14,
+      0.57,
+    )
   }
-  for (let x = -2200; x <= 2200; x += 20)
+
+  // Match the actual lamp pitches and the openings in the embankment railings.
+  const crossings = [-1850, -1100, -510, 0, 550, 1190, 1980]
+  for (let x = -2300; x < 2300; x += 20)
     for (const z of [-258.8, -541.2]) {
-      if (Math.abs(x) > 15 && Math.abs(x - 1190) > 17)
-        lamp(x, 5, z, 0.66, 1, 0.66, 0xffd597)
+      if (crossings.every((i) => Math.abs(x - i) >= 16))
+        glow(x, 5, z, 0xffbd6b, 12, 1.22)
     }
-  for (const s of [-1, 1])
-    for (let z = -270; z >= -540; z -= 20)
-      lamp(s * 11.6, 5, z, 0.6, 1, 0.6, 0xffefb6)
-  const bulbs = new T.InstancedMesh(
-    new T.BoxGeometry(),
-    new T.MeshBasicMaterial(),
-    lamps.length,
-  )
-  lamps.forEach(([x, y, z, w, h, d, c], i) => {
-    temp.position.set(x, y, z)
-    temp.scale.set(w, h, d)
-    temp.updateMatrix()
-    bulbs.setMatrixAt(i, temp.matrix)
-    bulbs.setColorAt(i, new T.Color(c))
+  for (const s of [-1, 1]) {
+    for (let z = -270; z >= -540; z -= 20) {
+      glow(s * 11.6, 4.88, z, 0xffcb82, 12)
+      glow(1190 + s * 8.96, 5.55, z, 0xffdd9f, 12)
+      for (const offset of [-0.71, 0.71]) {
+        glow(s * 11.6, 4.4, z + offset, 0xffcb82, 4, 0.73)
+        glow(1190 + s * 8.96, 5.04, z + offset, 0xffdd9f, 4, 0.73)
+      }
+    }
+    for (let z = -247; z < 246; z += 24) {
+      if (Math.abs(z - 48) < 3 || Math.abs(z - 16) < 3) continue
+      glow(s * 3.76, 5.883, z, 0xffdfaf, 6.8, 1.07)
+    }
+    for (const z of [13.5, 45.5]) glow(s * 5.15, 2.86, z, 0xffaf17, 2.3, 0.66)
+  }
+  // Neighbourhood lamps follow the generated streets instead of a world grid.
+  for (const { x, z, w, park } of neighbourhoods) {
+    if (park) continue
+    for (const part of [0.14, 0.86])
+      glow(x + w * part, 5, z - 2.26, 0xffcb82, 9, 0.74)
+  }
+  const points = new T.BufferGeometry()
+  points.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  points.setAttribute('tint', new T.Float32BufferAttribute(colours, 3))
+  points.setAttribute('flare', new T.Float32BufferAttribute(flares, 2))
+  const haloMaterial = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: { viewport: { value: renderer.domElement.height } },
+    vertexShader: `
+      attribute vec3 tint;
+      attribute vec2 flare;
+      uniform float viewport;
+      varying vec3 glow;
+      void main(){
+        vec4 view=modelViewMatrix*vec4(position,1.);
+        float distanceToLamp=max(-view.z,.1);
+        // Bring the luminous surface to the front face of its glass cover.
+        view.xyz*=1.-min(.4/distanceToLamp,.19);
+        gl_Position=projectionMatrix*view;
+        float size=flare.x*viewport*.5*projectionMatrix[1][1]/distanceToLamp;
+        gl_PointSize=clamp(size,3.,115.);
+        glow=tint*flare.y*smoothstep(.4,5.,size)*(1.-smoothstep(620.,1430.,distanceToLamp));
+      }`,
+    fragmentShader: `
+      varying vec3 glow;
+      void main(){
+        vec2 uv=gl_PointCoord*2.-1.;
+        float r2=dot(uv,uv);
+        float halo=.28*exp(-4.8*r2)+.37*exp(-22.*r2)+1.14*exp(-188.*r2);
+        gl_FragColor=vec4(glow*halo,1.);
+      }`,
   })
+  const bulbs = new T.Points(points, haloMaterial)
+  bulbs.onBeforeRender = () => {
+    haloMaterial.uniforms.viewport.value = renderer.domElement.height
+  }
   accents.add(bulbs)
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 64
-  const ctx = canvas.getContext('2d'),
-    grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
-  grad.addColorStop(0, '#ffffff')
-  grad.addColorStop(0.2, '#ffffff55')
-  grad.addColorStop(1, '#ffffff00')
-  ctx.fillStyle = grad
-  ctx.fillRect(0, 0, 64, 64)
-  const dots = new T.BufferGeometry().setFromPoints(
-    lamps.map((a) => new T.Vector3(...a.slice(0, 3))),
-  )
-  dots.setAttribute(
-    'color',
-    new T.Float32BufferAttribute(
-      lamps.flatMap((a, i) => new T.Color(i < 128 ? 0xac24ff : a[6]).toArray()),
-      3,
-    ),
-  )
-  accents.add(
-    new T.Points(
-      dots,
-      new T.PointsMaterial({
-        size: 10,
-        map: new T.CanvasTexture(canvas),
-        vertexColors: true,
-        transparent: true,
-        depthWrite: false,
-        blending: T.AdditiveBlending,
-      }),
-    ),
-  )
-  const hemi = world.children.find((o) => o.isHemisphereLight)
-  const day = hemi.color.clone(),
-    ground = hemi.groundColor.clone()
-  // Give landmark stonework warm floodlighting, and light selected windows.
+
+  // The material patch uses existing facade UVs, so the light mask follows
+  // each actual pane and never appears on a flat roof, car or lamp post.
   const seen = new Set()
   world.traverse((o) => {
     const m = o.material
     if (
       !m ||
-      !o.isInstancedMesh ||
       seen.has(m) ||
-      !(m.isMeshStandardMaterial || m.isMeshLambertMaterial)
+      !(
+        m.isMeshStandardMaterial ||
+        m.isMeshLambertMaterial ||
+        m.isMeshPhongMaterial
+      )
     )
       return
+    if (!o.isMesh || m.transparent) return
     seen.add(m)
     const compile = m.onBeforeCompile,
       cache = m.customProgramCacheKey()
-    m.customProgramCacheKey = () => cache + '-dusk'
+    const width = m.map?.image?.width,
+      height = m.map?.image?.height
+    const isLandmark = m.isMeshPhongMaterial && m.vertexColors && !!m.map
+    const glass = cache === 'sl-glass' || isLandmark
+    const rooms = glass || cache === 'sl-brick'
+    const terrace = width === 1024 && height === 256
+    const fascia = width === 768 && height === 96
+    const mode = rooms
+      ? isLandmark
+        ? 'spire'
+        : glass
+          ? 'office'
+          : 'brick'
+      : terrace
+        ? 'terrace'
+        : fascia
+          ? 'shop'
+          : 'street'
+    m.customProgramCacheKey = () => cache + '-london-' + mode
     m.onBeforeCompile = function (shader, r) {
       compile.call(m, shader, r)
-      shader.uniforms.night = night
+      shader.uniforms.slNight = night
       shader.vertexShader =
         'varying vec3 districtPos;\n' +
         shader.vertexShader.replace(
           '#include <project_vertex>',
-          '#include <project_vertex>\n districtPos=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;',
+          `
+        #include <project_vertex>
+        vec4 slPosition=vec4(transformed,1.);
+        #ifdef USE_INSTANCING
+          slPosition=instanceMatrix*slPosition;
+        #endif
+        districtPos=(modelMatrix*slPosition).xyz;`,
         )
       shader.fragmentShader =
-        'varying vec3 districtPos; uniform float night;\n' +
+        `
+        varying vec3 districtPos;
+        uniform float slNight;
+        float roomHash(vec3 p){
+          vec3 h=fract(p*vec3(.1031,.1030,.0973));
+          h+=dot(h,h.yzx+33.33);
+          return fract((h.x+h.y)*h.z);
+        }
+      ` +
         shader.fragmentShader.replace(
           '#include <opaque_fragment>',
           `
-    if(night>.5){
-      vec3 q=districtPos;
-      if(q.x< -42.&&q.x> -342.&&q.z< -151.&&q.z> -260.&&q.y>1.)
-        outgoingLight+=diffuseColor.rgb*vec3(1.68,.89,.25)*(.65+.35*cos(q.x*.58));
-      if(q.x>60.&&q.x<200.&&q.z< -567.&&q.z> -605.&&q.y>5.)
-        outgoingLight+=diffuseColor.rgb*vec3(.91,.09,1.75);
-      if(abs(q.x-1190.)<20.&&q.z< -260.&&q.z> -540.)
-        outgoingLight+=diffuseColor.rgb*vec3(.55,.66,.95);
-      if(q.y>4.&&diffuseColor.b>diffuseColor.r*1.19&&diffuseColor.b<.4){
-        vec3 tile=floor(q/vec3(3.,3.6,3.));
-        if(fract(sin(dot(tile,vec3(31.,17.,61.)))*4321.)>.64)outgoingLight+=vec3(.56,.32,.13);
-      }
-    }
-    #include <opaque_fragment>`,
+        vec3 q=districtPos;
+        float x=abs(q.x);
+        ${rooms || terrace ? windowLight(mode) : streetLight(fascia)}
+        #include <opaque_fragment>`,
         )
     }
   })
+
+  // Edge filtering fades fine divisions at distance. Contiguous suites share
+  // a colour temperature, while individual offices can have different blinds.
+  function windowLight(mode) {
+    const glass = mode === 'office' || mode === 'spire'
+    const shop = mode === 'terrace'
+    return `
+      vec2 cells=${shop ? 'vec2((vMapUv.x*1024.-24.)/200.,vMapUv.y)' : glass ? 'vMapUv*vec2(8.,4.)' : 'vMapUv*4.'};
+      vec2 local=fract(cells);
+      vec2 blur=clamp(fwidth(cells)*.5,vec2(.003),vec2(.49));
+      vec2 bounds=${shop ? 'vec2(.292,.316)' : glass ? 'vec2(.445,.364)' : 'vec2(.227,.298)'};
+      vec2 centre=${shop ? 'vec2(.5,.522)' : glass ? 'vec2(.5,.59)' : 'vec2(.5,.466)'};
+      vec2 mask=1.-smoothstep(bounds-blur,bounds+blur,abs(local-centre));
+      float pane=mask.x*mask.y*${shop || mode === 'spire' ? '1.' : '(1.-slFace.x)'};
+      ${
+        shop || mode === 'brick'
+          ? `
+      float frame=max(diffuseColor.r,diffuseColor.g);
+      pane*=1.-smoothstep(.34,.62,frame);`
+          : ''
+      }
+      if(slNight>.5){
+        vec3 room=vec3(floor(cells),floor((q.x+q.z)*.015));
+        float level=roomHash(vec3(floor(cells.x*.25),room.y,room.z));
+        float light=roomHash(room);
+        float brightness=smoothstep(.48,.56,light+level*.17)*(.13+level*.31);
+        float blinds=smoothstep(.06,.77,local.y);
+        vec3 glow=mix(vec3(1.,.54,.22),vec3(.69,.85,1.),smoothstep(.69,.83,level));
+        float farBlur=smoothstep(.4,1.8,max(blur.x,blur.y)*2.);
+        outgoingLight+=glow*mix(brightness,.138,farBlur)*(.47+.53*blinds)*pane;
+      }else{
+        // Sky reflection varies with both the elevation and viewing angle.
+        vec3 reflected=reflect(-normalize(vViewPosition),normal);
+        float elevation=inverseTransformDirection(reflected,viewMatrix).y;
+        float fresnel=1.-clamp(dot(normalize(vViewPosition),normal),0.,1.);
+        outgoingLight+=vec3(.36,.58,.83)*pane*(.08+.23*fresnel*fresnel)*smoothstep(-.15,.33,elevation);
+      }
+    `
+  }
+
+  function streetLight(fascia) {
+    return `
+      if(slNight>.5){
+        if(x<29.&&abs(q.z)<259.&&q.y<10.){
+          // Analytic light pools let the pavement, people and moving traffic
+          // share illumination without adding a point light for every lamp.
+          float dz=mod(q.z+247.+12.,24.)-12.;
+          vec2 delta=vec2(x-3.76,dz);
+          float pool=1./(1.+dot(delta,delta)*.052);
+          pool*=1.-smoothstep(5.9,8.,q.y);
+          float indoor=smoothstep(7.6,10.,x)*(1.-smoothstep(27.3,29.,x))*(1.-smoothstep(3.9,4.6,q.y))*(1.-smoothstep(198.,201.,abs(q.z)));
+          outgoingLight+=diffuseColor.rgb*(vec3(.75,.57,.36)*pool+vec3(.95,.65,.38)*indoor);
+          ${fascia ? 'outgoingLight+=diffuseColor.rgb*vec3(.84,.71,.51);' : ''}
+        }
+        if(q.x< -42.&&q.x> -342.&&q.z< -151.&&q.z> -260.&&q.y>1.){
+          float rack=.5+.5*cos(q.x*.58);
+          float flood=(.43+.86*rack*rack)*(.55+.45*smoothstep(0.,7.,q.y));
+          outgoingLight+=diffuseColor.rgb*vec3(1.48,.82,.29)*flood;
+        }
+        if(q.x>60.&&q.x<200.&&q.z< -567.&&q.z> -605.&&q.y>5.)
+          outgoingLight+=diffuseColor.rgb*vec3(.66,.075,1.15);
+        if(abs(q.x-1190.)<24.&&q.z< -260.&&q.z> -540.&&q.y>1.){
+          float flood=.5+.5*cos((q.z+400.)*.58);
+          outgoingLight+=diffuseColor.rgb*vec3(.48,.62,.97)*(.38+.72*flood);
+        }
+        if(q.y<6.&&q.y>-.4&&q.z< -250.&&q.z> -550.){
+          vec2 offset=vec2(mod(q.x+10.,20.)-10.,abs(q.z+400.)-141.2);
+          float spill=1./(1.+dot(offset,offset)*.12);
+          if(abs(q.z+400.)<140.){
+            vec2 bridge=vec2(min(abs(x-11.6),abs(abs(q.x-1190.)-8.96)),mod(q.z,20.)-10.);
+            spill=max(spill,1./(1.+dot(bridge,bridge)*.07));
+          }
+          outgoingLight+=diffuseColor.rgb*vec3(.88,.5,.22)*spill;
+        }
+      }
+    `
+  }
+
+  const hemi = world.children.find((o) => o.isHemisphereLight)
+  const day = hemi.color.clone(),
+    ground = hemi.groundColor.clone(),
+    sun = sunlight.color.clone()
+  const skyPower = hemi.intensity,
+    keyPower = sunlight.intensity
   return function setNight(enabled) {
     night.value = enabled ? 1 : 0
     accents.visible = enabled
-    sunlight.intensity = enabled ? 0.48 : 2.65
-    sunlight.color.setHex(enabled ? 0xb2cffa : 0xffe2b9)
-    hemi.intensity = enabled ? 0.89 : 1.97
+    sunlight.intensity = enabled ? 0.49 : keyPower
+    hemi.intensity = enabled ? 0.86 : skyPower
     if (enabled) {
-      hemi.color.setHex(0x91abeb)
-      hemi.groundColor.setHex(0x756582)
+      sunlight.color.setHex(0xbbd7ff)
+      hemi.color.setHex(0x9eb5e9)
+      hemi.groundColor.setHex(0x806574)
     } else {
+      sunlight.color.copy(sun)
       hemi.color.copy(day)
       hemi.groundColor.copy(ground)
     }
     world.fog.color.setHex(enabled ? 0x392e51 : 0xd8dee0)
+    world.background.copy(world.fog.color)
     el('light').textContent = enabled ? 'N · Daylight' : 'N · Night'
   }
 }
@@ -2977,7 +3544,8 @@ const neighbourhoods = [],
 function buildNeighbourhoods() {
   let state = 741712
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647
-  const hubs = new Map()
+  const hubs = new Map(),
+    longRoutes = []
   function district(x, z) {
     const key = Math.floor(x / 100) * 1000 + Math.floor(z / 100)
     if (!hubs.has(key)) hubs.set(key, { routes: [], props: [] })
@@ -2985,7 +3553,7 @@ function buildNeighbourhoods() {
   }
   function route(x, z, dx, dz, job, base = 0.09, options = {}) {
     const id = ++total
-    district(x, z).routes.push({
+    const path = {
       x,
       z,
       dx,
@@ -2996,7 +3564,20 @@ function buildNeighbourhoods() {
       offset: random() * 650,
       pace: 1.03 + random() * 0.56,
       ...options,
-    })
+    }
+    const length = 2 * Math.hypot(dx, dz)
+    path.speed = path.pace * (job === 'run' ? 2.14 : 1)
+    path.heading = Math.atan2(dx, dz)
+    path.length = length
+    path.pause =
+      job === 'run'
+        ? 0.75
+        : job === 'dog'
+          ? 3.6 + (id % 3)
+          : 1.4 + (id % 5) * 0.74
+    // Long bridge and shopping street routes also reach beyond the source cell.
+    if (dx > 55 || dz > 55) longRoutes.push(path)
+    else district(x, z).routes.push(path)
   }
   function prop(x, y, z, w, h, d, c, type = 0) {
     district(x, z).props.push([x, y, z, w, h, d, c, type])
@@ -3052,8 +3633,9 @@ function buildNeighbourhoods() {
     for (const a of [-1, 1])
       prop(x + a * 1.86, 1.73, z, 0.07, 1.55, 0.07, 0x342a28)
     wall(x, 1.27, z, 4, 2.54, 1.6)
-    route(x, z - 1.13, 0, 0, 'vendor')
-    route(x, z + 1.27, 0, 0, 'buy')
+    const shift = random() * 19
+    route(x, z - 1.17, 0, 0, 'vendor', 0.09, { offset: shift })
+    route(x, z + 1.22, 0, 0, 'buy', 0.09, { offset: shift })
   }
   for (const { x, z, w, d, park } of neighbourhoods) {
     const cx = x + w / 2,
@@ -3065,8 +3647,8 @@ function buildNeighbourhoods() {
         const role = random()
         route(
           cx,
-          z + (a === 1 ? d + 1.3 : -1.3) + 0.49 * (j - 1),
-          w * 0.48,
+          z + (a === 1 ? d + 1.04 : -1.04) + 0.72 * (j - 1),
+          w * 0.46,
           0,
           role < 0.18
             ? 'dog'
@@ -3081,10 +3663,10 @@ function buildNeighbourhoods() {
       }
       for (let j = 0; j < 2; j++)
         route(
-          x + (a === 1 ? w + 1.35 : -1.35) + j * 0.47,
+          x + (a === 1 ? w + 1.05 : -1.05) + a * j * 0.77,
           cz,
           0,
-          d * 0.48,
+          d * 0.46,
           random() < 0.2 ? 'dog' : 'walk',
         )
     }
@@ -3108,56 +3690,68 @@ function buildNeighbourhoods() {
       for (const a of [-1, 1]) {
         const lx = x + w * (a < 0 ? 0.14 : 0.86)
         prop(lx, 2.55, z - 2.26, 0.095, 5, 0.095, 0x303941)
+        wall(lx, 2.55, z - 2.26, 0.095, 5, 0.095)
         prop(lx, 5, z - 2.26, 0.5, 0.42, 0.5, 0xffdfa3, 2)
         if (random() < 0.46) tree(lx, z + d + 2.73)
       }
       // Visitors waiting and talking outside the building.
       if (random() < 0.55)
         for (const a of [-1, 1])
-          route(cx + a * 0.68, z - 0.21, 0, 0, 'chat', 0.09, { sign: a })
+          route(cx + a * 0.75, z + 0.63, 0, 0, 'chat', 0.09, { sign: a })
     }
   }
+  // Stop the promenade paths before the traffic on each crossing.
   for (const side of [-1, 1]) {
-    for (let x = -2260; x < 2260; x += 64) {
-      const z = -400 + side * 143
-      for (let j = 0; j < 7; j++)
-        route(
-          x,
-          z + ((j % 3) - 1) * 0.54,
-          29,
-          0,
-          ['dog', 'bag', 'walk', 'run', 'walk', 'walk', 'run'][j],
-          0.063,
-        )
-      if (bridges.every((b) => Math.abs(x - b) > 25))
-        route(x, z - side * 1.13, 0, 0, 'photo', 0.063, { sign: side })
+    const stops = [-2300, ...bridges, 2300]
+    for (let k = 1; k < stops.length; k++) {
+      const start = stops[k - 1] + 14,
+        span = stops[k] - 14 - start
+      const sections = Math.ceil(span / 68),
+        width = span / sections
+      for (let j = 0; j < sections; j++) {
+        const x = start + width * (j + 0.5),
+          z = -400 + side * 143
+        for (let i = 0; i < 7; i++)
+          route(
+            x,
+            z + ((i % 3) - 1) * 0.68,
+            width / 2 - 1,
+            0,
+            ['dog', 'bag', 'walk', 'run', 'walk', 'walk', 'run'][i],
+            0.063,
+          )
+        route(x, z - side * 1.04, 0, 0, 'photo', 0.063, { sign: side })
+      }
     }
     for (const x of bridges) {
-      // Tower Bridge narrows under the arches.
-      const edge = x === 1190 ? 4.55 : x === 0 ? 10 : 8.4
+      // Sidewalks step up from the roadway. Only the centre arch fits on Tower Bridge.
+      const edge = x === 1190 ? 6.16 : x === 0 ? 10.2 : 8.4
+      const base = x === 1190 ? 0.165 : x === 0 ? 0.115 : 0.015
       for (let j = 0; j < 22; j++)
         route(
-          x + side * (edge + ((j % 3) - 1) * 0.55),
+          x + side * (edge + ((j % 3) - 1) * 0.69),
           -400,
           0,
           136,
           j % 6 === 1 ? 'run' : j % 5 === 0 ? 'bag' : 'walk',
-          0.015,
+          base,
+          { bridge: x, sign: side },
         )
     }
-    for (let j = 0; j < 24; j++)
+    for (let j = 0; j < 36; j++)
       route(
-        side * (j % 2 ? 6 : 6.95),
+        side * (j % 2 ? 6.04 : 6.97),
         0,
         0,
         227,
-        j % 5 === 1 ? 'run' : 'bag',
+        j % 5 === 1 ? 'run' : j % 3 ? 'walk' : 'bag',
         0.03,
       )
     for (const z of [-158, -37, 79, 188]) {
       const sx = z === -37 || z === 188 ? 1 : -1
       route(sx * 5.63, z + side * 2.1, 0, 0, 'wait', 0.03, { sign: sx })
     }
+    // Promenade, bench readers, and two pairs practising passes in the square.
     for (let j = 0; j < 14; j++)
       route(
         -99 + side * (40 + (j % 2)),
@@ -3165,10 +3759,26 @@ function buildNeighbourhoods() {
         0,
         30,
         j % 4 === 0 ? 'dog' : 'walk',
-        0.17,
+        0.13,
       )
+    for (let j = 0; j < 5; j++)
+      route(-99 + side * 45.91, -131 + j * 13.2, 0, 0, 'sit', 0.095, {
+        sign: side,
+      })
+    for (let lane = 0; lane < 2; lane++)
+      route(-99, -92 - 19 * lane, 0, 0, 'play', 0.13, {
+        sign: side,
+        offset: lane * 0.51,
+      })
+    for (let j = 0; j < 6; j++)
+      route(side * 6.4, j * 52 - 129, 0, 17, 'dog', 0.025)
+    for (let j = 0; j < 25; j++) {
+      const row = 16 * (j - 12)
+      if (j % 3 === 0) route(side * 18.5, row - 5.76, 0, 0, 'clerk', 0.055)
+    }
   }
-  const dummy = new T.Object3D()
+  const dummy = new T.Object3D(),
+    colour = new T.Color()
   const meshes = [
     new T.BoxGeometry(),
     new T.IcosahedronGeometry(1, 0),
@@ -3194,25 +3804,41 @@ function buildNeighbourhoods() {
     if (previous === id) return near
     previous = id
     near = []
+    for (const r of longRoutes) {
+      if (
+        Math.abs(r.x - a * 100 - 50) <= 210 + r.dx &&
+        Math.abs(r.z - b * 100 - 50) <= 210 + r.dz
+      )
+        near.push(r)
+    }
     meshes.forEach((m) => (m.count = 0))
     for (let i = -3; i <= 3; i++)
       for (let j = -3; j <= 3; j++) {
         const hub = hubs.get((a + i) * 1000 + b + j)
         if (!hub) continue
-        if (Math.abs(i) <= 2 && Math.abs(j) <= 2) near.push(...hub.routes)
+        for (const r of hub.routes) {
+          if (
+            Math.abs(r.x - a * 100 - 50) <= 220 + r.dx &&
+            Math.abs(r.z - b * 100 - 50) <= 220 + r.dz
+          )
+            near.push(r)
+        }
         for (const [x, y, z, w, h, d, c, k] of hub.props) {
           const m = meshes[k]
           dummy.position.set(x, y, z)
           dummy.scale.set(w, h, d)
           dummy.updateMatrix()
           m.setMatrixAt(m.count, dummy.matrix)
-          m.setColorAt(m.count++, new T.Color(c))
+          m.setColorAt(m.count++, colour.setHex(c))
         }
       }
     for (const m of meshes)
       if (m.count) {
-        m.instanceMatrix.needsUpdate = true
-        m.instanceColor.needsUpdate = true
+        for (const attr of [m.instanceMatrix, m.instanceColor]) {
+          attr.clearUpdateRanges()
+          attr.addUpdateRange(0, attr.itemSize * m.count)
+          attr.needsUpdate = true
+        }
       }
     return near
   }
@@ -3228,7 +3854,10 @@ function asphalt() {
   let state = 7312
   for (let i = 0; i < data.data.length; i += 4) {
     const tone = 75 + ((state = (state * 16807) % 2147483647) / 2147483647) * 29
-    data.data.set([tone, tone + 3, tone + 7, 255], i)
+    data.data[i] = tone
+    data.data[i + 1] = tone + 3
+    data.data[i + 2] = tone + 7
+    data.data[i + 3] = 255
   }
   g.putImageData(data, 0, 0)
   const tex = new T.CanvasTexture(surface)
@@ -3236,151 +3865,438 @@ function asphalt() {
   tex.colorSpace = T.SRGBColorSpace
   return tex
 }
+// Bake the geometry for each vehicle only once. A complete moving vehicle then
+// costs one instance transform, including its tyres, glazing and lamps.
 function addTraffic() {
-  const meshList = [],
-    obj = new T.Object3D(),
-    color = new T.Color()
-  const colours = [
-    0x151a24, 0xa8b4bd, 0x475666, 0x121921, 0x174869, 0x9e3535, 0xe6dfd8,
-    0x354139,
+  const palette = [
+    0x193342, 0xbfc9d2, 0x774038, 0x344860, 0x31566a, 0xacada6, 0xe2ded6,
+    0x253732, 0x631f23, 0x111b28,
   ]
-  function batch(geometry, material, capacity) {
-    const m = new T.InstancedMesh(geometry, material, capacity)
+  const metal = 0xabb1b3,
+    black = 0x111419,
+    glass = 0x344e62,
+    red = 0xbd172c
+  const cube = new T.BoxGeometry(),
+    cylinder = new T.CylinderGeometry(1, 1, 1, 12)
+  const matrix = new T.Matrix4(),
+    q = new T.Quaternion(),
+    point = new T.Vector3(),
+    size = new T.Vector3(),
+    rgb = new T.Color()
+  const material = new T.MeshLambertMaterial({ vertexColors: true })
+  material.customProgramCacheKey = () => 'vehicle-coat-v2'
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.trafficNight = night
+    shader.vertexShader =
+      'attribute vec2 finish; varying float lampStrength;\n' +
+      shader.vertexShader.replace(
+        '#include <color_vertex>',
+        `
+    vColor.xyz = color * mix(vec3(1.),instanceColor,finish.x);
+    lampStrength=finish.y;
+  `,
+      )
+    shader.fragmentShader =
+      'uniform float trafficNight; varying float lampStrength;\n' +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+    outgoingLight += diffuseColor.rgb * lampStrength * (.4 + 1.7 * trafficNight);
+    #include <opaque_fragment>`,
+      )
+  }
+  const moving = []
+  function model(kind, detailed, capacity) {
+    const positions = [],
+      colours = [],
+      finish = [],
+      indices = []
+    function colour(c) {
+      rgb.setHex(c === null ? 0xffffff : c)
+    }
+    function vertex(x, y, z, paint, glow) {
+      positions.push(x, y, z)
+      colours.push(rgb.r, rgb.g, rgb.b)
+      finish.push(paint ? 1 : 0, glow)
+    }
+    function part(x, y, z, w, h, d, c, glow = 0, tyre = false) {
+      const src = tyre ? cylinder : cube
+      const a = src.attributes.position,
+        index = src.index.array,
+        offset = positions.length / 3
+      colour(c)
+      for (let i = 0; i < a.count; i++) {
+        const ax = a.getX(i),
+          ay = a.getY(i),
+          az = a.getZ(i)
+        vertex(
+          x + (tyre ? -ay : ax) * w,
+          y + (tyre ? ax : ay) * h,
+          z + az * d,
+          c === null,
+          glow,
+        )
+      }
+      for (const i of index) indices.push(offset + i)
+    }
+    // Eight-sided sections give the bonnet, roof and windscreens a tapered profile.
+    function shell(c, ...rings) {
+      colour(c)
+      function outline([y, w, back, front, cut]) {
+        return [
+          [w, y, front - cut],
+          [w - cut, y, front],
+          [-w + cut, y, front],
+          [-w, y, front - cut],
+          [-w, y, back + cut],
+          [-w + cut, y, back],
+          [w - cut, y, back],
+          [w, y, back + cut],
+        ]
+      }
+      function polygon(points) {
+        const i = positions.length / 3
+        for (const [x, y, z] of points) vertex(x, y, z, c === null, 0)
+        for (let j = 2; j < points.length; j++)
+          indices.push(i, i + j - 1, i + j)
+      }
+      let prev = outline(rings[0])
+      polygon(prev)
+      for (const ring of rings.slice(1)) {
+        const next = outline(ring)
+        for (let i = 0; i < 8; i++) {
+          const j = (i + 1) % 8
+          polygon([prev[i], next[i], next[j], prev[j]])
+        }
+        prev = next
+      }
+      polygon(prev.reverse())
+    }
+    const bus = kind === 'bus',
+      van = kind === 'van',
+      cab = kind === 'taxi'
+    const width = bus ? 1.24 : van ? 1 : 0.92,
+      length = bus ? 5.57 : van ? 2.64 : 2.24
+    const radius = bus ? 0.51 : van ? 0.38 : 0.334
+    if (bus) {
+      shell(
+        red,
+        [0.28, 1.17, -5.45, 5.45, 0.24],
+        [0.48, 1.24, -5.57, 5.57, 0.31],
+        [4.22, 1.24, -5.57, 5.57, 0.31],
+        [4.37, 1.15, -5.49, 5.49, 0.34],
+      )
+      for (const y of [1.73, 3.52]) {
+        shell(
+          glass,
+          [y - 0.58, 1.251, -5.59, 5.59, 0.33],
+          [y + 0.57, 1.251, -5.59, 5.59, 0.33],
+        )
+        if (detailed)
+          for (const a of [-1, 1]) {
+            for (let i = -4; i <= 4; i++)
+              part(a * 1.261, y, i * 1.15, 0.028, 1.16, 0.078, black)
+            part(a * 1.265, y + 0.31, 0, 0.025, 0.04, 10.48, black)
+            part(a * 0.42, y, 5.603, 0.055, 1.15, 0.03, black)
+          }
+      }
+      part(0, 4.43, -1.9, 1.65, 0.15, 3.1, 0x686a6b)
+      part(0, 2.615, 5.585, 1.92, 0.46, 0.044, black)
+      if (detailed) {
+        for (const a of [-1, 1]) {
+          part(a * 1.25, 2.62, -0.51, 0.035, 0.465, 7.76, 0xd7d7cf, 0.12)
+          part(a * 1.28, 2.08, 5.27, 0.13, 0.42, 0.18, black)
+          for (let i = -5; i <= 5; i++)
+            part(a * 1.279, 2.62, -0.52 + i * 0.59, 0.022, 0.09, 0.37, 0x2a465d)
+        }
+        for (const dz of [-1.14, 4.52])
+          for (const k of [-0.32, 0.32]) {
+            part(1.265, 1.4, dz + k, 0.055, 2.1, 0.615, black)
+            part(1.296, 1.49, dz + k, 0.014, 1.79, 0.51, glass)
+          }
+        // Destination display digits.
+        for (let i = 0; i < 2; i++) {
+          const xc = i * 0.19 + 0.48
+          for (const j of i ? [0, 1, 2, 3, 4, 5] : [0, 6, 5]) {
+            const [x, y] = [
+              [0, 0.155],
+              [-0.076, 0.08],
+              [0, 0],
+              [-0.076, -0.08],
+              [0, -0.155],
+              [0.076, -0.08],
+              [0.076, 0.08],
+            ][j]
+            part(
+              xc + x,
+              2.615 + y,
+              5.62,
+              x ? 0.026 : 0.145,
+              x ? 0.136 : 0.026,
+              0.024,
+              0xffe2a4,
+              1,
+            )
+          }
+        }
+        for (let i = 0; i < 12; i++)
+          part(
+            -0.78 + i * 0.084,
+            2.6,
+            5.62,
+            0.056,
+            0.11 + 0.05 * (i % 2),
+            0.02,
+            0xffeac1,
+            0.86,
+          )
+      }
+    } else if (van) {
+      shell(
+        null,
+        [0.24, 0.89, -2.6, 2.58, 0.14],
+        [0.57, 1, -2.64, 2.64, 0.16],
+        [1.12, 1, -2.64, 2.58, 0.21],
+      )
+      shell(
+        glass,
+        [1.12, 0.987, -2.62, 2.21, 0.19],
+        [2.06, 0.92, -2.57, 1.5, 0.18],
+      )
+      part(0, 1.68, -0.95, 1.99, 1.18, 3.37, null)
+      part(0, 2.205, -0.53, 1.86, 0.21, 3.99, null)
+      if (detailed) {
+        part(0, 1.37, -2.647, 0.017, 1.65, 0.012, black)
+        for (const a of [-1, 1])
+          part(a * 0.998, 1.5, -1.07, 0.02, 0.34, 2.66, 0x41556d)
+      }
+    } else {
+      const roof = cab ? 1.79 : 1.44
+      shell(
+        null,
+        [0.23, 0.82, -2.11, 2.12, 0.17],
+        [0.42, 0.925, -2.24, 2.24, 0.21],
+        [0.77, 0.93, -2.23, 2.17, 0.19],
+        [0.97, 0.868, -2.12, 1.39, 0.27],
+      )
+      shell(
+        glass,
+        [0.97, 0.866, cab ? -2.05 : -1.85, 1.41, 0.21],
+        [roof - 0.07, 0.742, cab ? -1.88 : -1.14, cab ? 0.9 : 0.64, 0.185],
+      )
+      shell(
+        null,
+        [roof - 0.07, 0.75, cab ? -1.89 : -1.15, cab ? 0.9 : 0.65, 0.18],
+        [roof, 0.67, cab ? -1.79 : -1.06, cab ? 0.83 : 0.56, 0.2],
+      )
+      if (cab) part(0, 1.889, 0.55, 0.51, 0.173, 0.235, 0xffad2b, 0.95)
+      if (detailed) {
+        for (const a of [-1, 1]) {
+          part(0.81 * a, (roof + 0.92) / 2, -0.26, 0.156, roof - 1, 0.11, black)
+          part(0.906 * a, 0.83, -0.25, 0.041, 0.11, 3.13, 0x727b7e)
+          for (const k of [-0.94, 0.49])
+            part(0.925 * a, 0.78, k, 0.034, 0.043, 0.197, metal)
+        }
+      }
+    }
+    part(0, 0.46, length + 0.005, 0.86, 0.25, 0.045, black)
+    part(0, 0.72, -length - 0.024, 0.525, 0.129, 0.043, 0xf4c544, 0.14)
+    part(0, 0.41, length + 0.038, 0.522, 0.123, 0.025, 0xe5e5d7, 0.13)
+    for (const s of [-1, 1]) {
+      part(
+        s * (width - 0.294),
+        0.655,
+        length - 0.025,
+        0.356,
+        0.13,
+        0.127,
+        0xffefc5,
+        1.15,
+      )
+      part(
+        s * (width - 0.298),
+        0.71,
+        -length + 0.007,
+        0.34,
+        0.16,
+        0.085,
+        0xe81a20,
+        1.12,
+      )
+      if (detailed && !bus) {
+        part(s * (width + 0.066), 1.088, 1.06, 0.195, 0.132, 0.171, null)
+        if (cab)
+          for (let k = -3; k <= 3; k++)
+            part(k * 0.087, 0.656, 2.245, 0.03, 0.328, 0.028, metal)
+      }
+      for (const sign of [-1, 1]) {
+        const z = sign * (bus ? 3.38 : van ? 1.84 : 1.413)
+        if (detailed) {
+          part(
+            s * (width - 0.061),
+            radius,
+            z,
+            0.26,
+            radius,
+            radius,
+            black,
+            0,
+            true,
+          )
+          part(
+            s * (width + 0.076),
+            radius,
+            z,
+            0.026,
+            radius * 0.607,
+            radius * 0.607,
+            metal,
+            0,
+            true,
+          )
+          part(
+            s * (width + 0.092),
+            radius,
+            z,
+            0.015,
+            radius * 0.337,
+            radius * 0.337,
+            0x4b515b,
+            0,
+            true,
+          )
+        } else
+          part(
+            s * (width - 0.061),
+            radius,
+            z,
+            0.23,
+            radius * 1.87,
+            radius * 1.78,
+            black,
+          )
+      }
+    }
+    const geo = new T.BufferGeometry()
+    for (const [attr, items, dim] of [
+      ['position', positions, 3],
+      ['color', colours, 3],
+      ['finish', finish, 2],
+    ])
+      geo.setAttribute(attr, new T.Float32BufferAttribute(items, dim))
+    geo.setIndex(indices)
+    geo.computeVertexNormals()
+    const m = new T.InstancedMesh(geo, material, capacity)
     m.frustumCulled = false
     m.receiveShadow = true
     m.count = 0
     m.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    meshList.push(m)
+    m.setColorAt(0, rgb.setHex(0xffffff))
+    m.instanceColor.setUsage(T.DynamicDrawUsage)
+    m.name = 'Traffic ' + kind + (detailed ? ' close' : ' distant')
+    moving.push(m)
     world.add(m)
     return m
   }
-  const paint = new T.MeshStandardMaterial({ roughness: 0.47, metalness: 0.17 })
-  const body = batch(new T.BoxGeometry(), paint, 4900)
-  const wheels = batch(
-    new T.CylinderGeometry(0.33, 0.33, 0.21, 12),
-    paint,
-    1500,
-  )
-  const lights = batch(new T.BoxGeometry(), new T.MeshBasicMaterial(), 1600)
-  const markings = batch(new T.BoxGeometry(), new T.MeshLambertMaterial(), 2200)
-  function part(mesh, x, y, z, w, h, d, c, rotation = 0, angle = 0) {
-    obj.position.set(x, y, z)
-    obj.rotation.set(0, rotation, angle, 'YXZ')
-    obj.scale.set(w, h, d)
-    obj.updateMatrix()
-    mesh.setMatrixAt(mesh.count, obj.matrix)
-    mesh.setColorAt(mesh.count++, color.setHex(c))
-  }
-  function car(x, z, dir, across, id, dist) {
-    const taxi = id % 4 === 0,
-      colour = taxi ? 0x11171c : colours[id % 8]
-    const roof = taxi ? 1.83 : 1.5
-    const yaw = across ? (dir * Math.PI) / 2 : dir === 1 ? 0 : Math.PI
-    function piece(a, y, b, w, h, d, c, m = body, r = 0) {
-      part(
-        m,
-        x + dir * (across ? b : a),
-        y,
-        z + dir * (across ? -a : b),
-        w,
-        h,
-        d,
-        c,
-        yaw,
-        r,
-      )
-    }
-    piece(0, 0.63, 0, 1.87, 0.67, 4.48, colour)
-    piece(0, 1.17, -0.14, 1.68, roof - 0.94, taxi ? 3.31 : 2.68, 0x304350)
-    piece(0, roof, -0.14, 1.71, 0.12, taxi ? 3.35 : 2.68, colour)
-    if (taxi) piece(0, 2, 0.97, 0.62, 0.22, 0.25, 0xffb438, lights)
-    if (dist > 145) return
-    piece(0, 0.5, 2.25, 0.91, 0.23, 0.045, 0x171c23)
-    piece(0, 0.5, -2.25, 0.53, 0.16, 0.045, 0xf8c342)
-    piece(0, 0.37, 0, 1.91, 0.105, 4.55, 0x34383a)
-    for (const a of [-1, 1]) {
-      piece(a * 0.68, 0.76, 2.24, 0.4, 0.16, 0.06, 0xffefbd, lights)
-      piece(a * 0.7, 0.79, -2.24, 0.39, 0.2, 0.06, 0xf63127, lights)
-      piece(a * 0.85, 1.25, -0.21, 0.055, roof - 0.93, 0.12, colour)
-      piece(a * 0.98, 1.1, 0.96, 0.23, 0.12, 0.15, colour)
-      for (const b of [-1, 1]) {
-        piece(a * 0.88, 0.34, b * 1.43, 1, 1, 1, 0x131518, wheels, Math.PI / 2)
-        piece(
-          a * 0.99,
-          0.34,
-          b * 1.43,
-          0.58,
-          0.08,
-          0.58,
-          0xacb2b8,
-          wheels,
-          Math.PI / 2,
-        )
-      }
-    }
-  }
-  const lanes = []
-  for (const z of avenues)
-    lanes.push({ across: true, centre: z, start: -2430, end: 2430 })
+  const cars = model('car', true, 96),
+    vans = model('van', true, 48),
+    cabs = model('taxi', true, 56),
+    buses = model('bus', true, 36)
+  const distant = model('car', false, 368),
+    redBuses = model('bus', false, 96)
+  const axis = new T.Vector3(0, 1, 0)
+  const lanes = avenues.map((z) => ({
+    cross: true,
+    centre: z,
+    start: -2430,
+    end: 2430,
+  }))
   for (const x of bridges)
-    lanes.push({ across: false, centre: x, start: -544, end: -256 })
+    lanes.push({
+      cross: false,
+      centre: x,
+      start: -544,
+      end: x === 0 ? 249 : -256,
+    })
+  const stripes = new T.InstancedMesh(
+    cube,
+    new T.MeshLambertMaterial({ color: 0xe9dfcd }),
+    4000,
+  )
+  stripes.frustumCulled = false
+  world.add(stripes)
+  moving.push(stripes)
+  function place(m, x, z, heading, id) {
+    if (m.count >= m.instanceMatrix.count) return
+    q.setFromAxisAngle(axis, heading)
+    matrix.compose(point.set(x, 0.01, z), q, size.set(1, 1, 1))
+    m.setMatrixAt(m.count, matrix)
+    const c =
+      m === cabs
+        ? 0x171920
+        : m === vans
+          ? 0xe0ded8
+          : palette[id % palette.length]
+    m.setColorAt(m.count++, rgb.setHex(c))
+  }
   return (t, p) => {
-    meshList.forEach((m) => (m.count = 0))
-    lanes.forEach(({ across, centre, start, end }, i) => {
-      const side = across ? p.z : p.x,
-        along = across ? p.x : p.z
+    for (const mesh of moving) mesh.count = 0
+    lanes.forEach(({ cross, centre, start, end }, i) => {
+      const along = cross ? p.x : p.z,
+        side = cross ? p.z : p.x
       if (
-        Math.abs(centre - side) > 310 ||
-        along < start - 310 ||
-        along > end + 310
+        Math.abs(side - centre) > 300 ||
+        along < start - 300 ||
+        along > end + 300
       )
         return
-      if (across) {
-        for (
-          let u = Math.max(start, Math.floor((along - 310) / 7) * 7);
-          u < Math.min(end, along + 310);
-          u += 7
-        )
-          part(markings, u, -0.012, centre, 3, 0.01, 0.13, 0xeeeecc)
-        for (let a of [-1, 1])
-          part(
-            markings,
-            0,
-            -0.012,
-            centre + a * 3.52,
-            4860,
-            0.01,
-            0.085,
-            0xe7be50,
+      if (cross)
+        for (let x = 7 * Math.floor((along - 300) / 7); x < along + 300; x += 7)
+          stripes.setMatrixAt(
+            stripes.count++,
+            matrix.makeScale(3, 0.01, 0.12).setPosition(x, -0.012, centre),
           )
-      }
       const length = end - start,
-        count = Math.floor(length / (across ? 57 : 42)),
-        step = length / count
+        n = Math.floor(length / (cross ? 56 : 43))
       for (const dir of [-1, 1]) {
-        const velocity = 6.5 + ((i + dir + 8) % 5) * 0.82
-        const offset = (t * velocity + 73 * i + dir * 18 + length) % length
-        for (let j = 0; j < count; j++) {
-          const f = (offset + j * step + 6 * Math.sin(j * 13 + i)) % length
-          const u = dir === 1 ? start + f : end - f
-          const dist = Math.hypot(u - along, centre - side, p.y)
-          if (dist > 310) continue
-          car(
-            across ? u : centre + dir * 1.86,
-            across ? centre - dir * 1.86 : u,
-            dir,
-            across,
-            j + 3 * i + 4,
-            dist,
+        const speed = 6.6 + ((i + dir + 5) % 5) * 0.69
+        const phase = (t * speed + i * 83 + dir * 17 + length) % length
+        for (let j = 0; j < n; j++) {
+          const u =
+            (phase + (j * length) / n + Math.sin(j * 13 + i) * 5 + length) %
+            length
+          const at = dir > 0 ? start + u : end - u
+          const distance = Math.hypot(side - centre, at - along, p.y)
+          if (distance > 300) continue
+          const id = j + 3 * i + 4
+          const bus = (!cross && centre === 0 && j % 5 === 1) || id % 19 === 0
+          const m =
+            distance > 105
+              ? bus
+                ? redBuses
+                : distant
+              : bus
+                ? buses
+                : id % 4 === 0
+                  ? cabs
+                  : id % 7 === 0
+                    ? vans
+                    : cars
+          const lane = dir * (bus ? 2.8 : 1.91)
+          place(
+            m,
+            cross ? at : centre + lane,
+            cross ? centre - lane : at,
+            cross ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI,
+            id,
           )
         }
       }
     })
-    meshList.forEach((m) => {
-      if (m.count) {
-        m.instanceMatrix.needsUpdate = true
-        m.instanceColor.needsUpdate = true
+    for (const mesh of moving)
+      if (mesh.count) {
+        mesh.instanceMatrix.needsUpdate = true
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
       }
-    })
   }
 }
