@@ -2,6 +2,12 @@
 
 Fly a drone with a third-person chase camera through a stylised London riverside district. Slip through shop doorways, skim past red double-deckers and climb above the Thames for a view of the clock tower and observation wheel.
 
+## London in motion
+
+New shopfronts, brick and glass detailing, street lighting, riverside reflections, traffic and crowd routes build on Living London. Look for the bus stops along the high street and fly across Westminster Bridge. Smooth uses a lower-cost river shader. Higher presets refresh a mirrored view near the Thames.
+
+The city is fictional. Vehicles and crowds follow scripted paths, so they may overlap. Moving vehicles are decorative. The performance tests in [tests](tests/README.md) measure submitted geometry in fixed views. Actual frame rates depend on hardware and settings.
+
 ## Living London
 
 Hold **W** and drag with the left mouse button to steer. Aim above the horizon to climb or below it to descend. **Space** levels the camera. Release W to hover. You can still use the arrow keys for a vertical lift or descent.
@@ -29,6 +35,7 @@ Start with Native. Ultra uses 1.5× viewport resolution up to 4K, sharper obliqu
 - `index.html` contains the game menu and heads-up display.
 - `style.css` styles the interface.
 - `game.js` runs controls, physics, camera, map, course and graphics settings.
+- `visibility.js` groups static objects by location for rendering.
 - `world.js` builds the environment, drone and animated characters.
 
 ## Flight area
@@ -39,7 +46,7 @@ For a skyline view, start **Free flight** and press **F**. Drag to turn, hold **
 
 ## How to play
 
-Open `index.html` in a desktop browser, or right-click it in VS Code and select **Open with Live Server** if you have the extension installed. The game loads Three.js from a CDN, so you’ll need an internet connection.
+Open `index.html` in a desktop browser, or right-click it in VS Code and select **Open with Live Server** if you have the extension installed. The repository version loads Three.js from a CDN. The offline ZIP bundles it locally.
 
 Choose a mode from the start screen.
 
@@ -67,3 +74,4 @@ Choose a mode from the start screen.
 | Esc | Pause or resume |
 
 **First flight tip** — Fly straight through the first ring, then turn right towards the shop entrance. Stay at about 2 metres and use A or D to line up with the doorway before flying through.
+
