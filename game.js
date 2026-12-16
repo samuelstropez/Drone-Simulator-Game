@@ -73,6 +73,7 @@ for (const [lo, hi] of [
   world.add(terrain)
 }
 
+const night = { value: 0 }
 const updateSky = addSky(),
   updateRiver = addRiver()
 addCity()
@@ -109,6 +110,13 @@ atlas.width = atlas.height = 2400
 }
 // Ultra and 4K favour texture clarity and higher shadow resolution.
 const sunlight = world.children.find((o) => o.isDirectionalLight)
+const setNight = addNightLights()
+setNight(true)
+function toggleNight() {
+  setNight(!night.value)
+  dirty = true
+}
+el('light').onclick = toggleNight
 const sunOffset = sunlight.position.clone()
 world.add(sunlight.target)
 function setQuality() {
@@ -205,10 +213,17 @@ el('free').onclick = () => start(started && !race)
 const sites = {
   1: [66, 70, -369, -159, 31, -220],
   2: [1010, 56, -406, 1190, 24, -400],
+  4: [54, 48, -422, 130, 64, -575],
+  5: [10, 2, 48, 17, 1.35, 50],
+  6: [-101, 2.7, -85, -99, 1, -92],
+  7: [4, 1.8, 64, 6.5, 0.85, 59],
   3: [-91, 53, -85, -230, 20, -100],
 }
 function visit(id) {
   start(false)
+  if (id == 4) setNight(true)
+  if (id >= 5) setNight(false)
+  if (id == 5) time = 17
   const [x, y, z, tx, ty, tz] = sites[id]
   p.set(x, y, z)
   yaw = Math.atan2(tx - x, z - tz)
@@ -226,7 +241,12 @@ onkeydown = (e) => {
     else if (started) resume()
     return
   }
+  if (e.code === 'KeyN' && !e.repeat) toggleNight()
   if (!running) return
+  if (e.code === 'Space') {
+    pitch = 0
+    e.preventDefault()
+  }
   if (!race && sites[e.key] && !e.repeat) visit(e.key)
   keys.add(e.code)
   if (e.code === 'KeyR') respawn()
@@ -269,9 +289,9 @@ function step(dt) {
     f = key('KeyW') - key('KeyS'),
     r = key('KeyD') - key('KeyA')
   const desired = new V(
-    c * r + s * f,
-    key('ArrowUp') - key('ArrowDown'),
-    s * r - c * f,
+    c * r + s * f * Math.cos(pitch),
+    key('ArrowUp') - key('ArrowDown') + f * Math.sin(pitch),
+    s * r - c * f * Math.cos(pitch),
   )
     .normalize()
     .multiplyScalar(
@@ -363,7 +383,7 @@ function chase() {
   const now = performance.now(),
     dt = Math.min(0.1, (now - previous) / 1000)
   previous = now
-  const tilt = T.MathUtils.clamp(pitch - 0.24, -1.48, 1.36)
+  const tilt = T.MathUtils.clamp(pitch - 0.16, -1.56, 1.36)
   back.set(
     -Math.sin(yaw) * Math.cos(tilt),
     -Math.sin(tilt),
@@ -379,8 +399,9 @@ function chase() {
   }
   arm = Math.min(limit, arm + (limit - arm) * (1 - Math.exp(-8 * dt)))
   cam.position.copy(p).addScaledVector(back, arm)
-  cam.rotation.set(tilt + 0.16, -yaw, 0, 'YXZ')
+  cam.rotation.set(pitch, -yaw, 0, 'YXZ')
   updateDrone(time, p, v, yaw)
+  updateDrone.mesh.rotation.x += pitch * 0.45
   updateDrone.mesh.visible = arm > 0.38
   if (
     Math.hypot(
@@ -420,7 +441,7 @@ function draw() {
       (Math.abs(dy) < 1
         ? 'Level'
         : (dy > 0 ? 'Climb ' : 'Descend ') + Math.abs(dy).toFixed(1) + ' m')
-    : '1 Palace · 2 Bridge · 3 Abbey'
+    : '4 Eye · 5 Shops · 6 Football · 7 Dogs'
   el('stats').textContent =
     Math.round(v.length() * 3.6) +
     ' km/h   |   ' +
@@ -454,7 +475,7 @@ function loop(now) {
   requestAnimationFrame(loop)
 }
 respawn()
-p.set(1020, 44, -380)
-pitch = -0.05
-yaw = 1.02
+p.set(-63, 49, -427)
+pitch = 0.01
+yaw = 0.38
 requestAnimationFrame(loop)

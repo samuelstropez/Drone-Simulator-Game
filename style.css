@@ -127,3 +127,31 @@ section {
 select {
   max-width: 150px;
 }
+#activities {
+  margin-top: 8px;
+  display: flex;
+  gap: 7px;
+}
+#activities button,
+#light {
+  background: #284354;
+  color: white;
+  font-size: 12px;
+  border: 1px solid #7792a4;
+  margin: 0;
+}
+#activities button:hover,
+#light:hover {
+  background: #35687d;
+}
+#dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid white;
+  background: #0002;
+  box-shadow: 0 0 3px #0009;
+}
+section {
+  max-width: 460px;
+}

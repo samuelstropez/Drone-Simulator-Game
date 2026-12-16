@@ -63,6 +63,7 @@ function addSky() {
   clouds.needsUpdate = true
 
   const uniforms = {
+    night,
     sunDirection: { value: direction },
     drift: { value: 0 },
     cloudField: { value: clouds },
@@ -82,7 +83,7 @@ function addSky() {
       varying vec3 ray;
       uniform vec3 sunDirection,horizon;
       uniform sampler2D cloudField;
-      uniform float drift;
+      uniform float drift,night;
       float cloud(vec2 uv){
         float broad=texture2D(cloudField,uv).r;
         float detail=texture2D(cloudField,uv*3.72+vec2(.1,drift)).r;
@@ -103,7 +104,9 @@ function addSky() {
         vec3 cloudColor=mix(vec3(.39,.474,.594),vec3(1.,.98,.916),relief);
         cloudColor+=light*pow(mu,9.)*(.15+.3*(1.-cover));
         daylight=mix(daylight,cloudColor,cover*.93);
-        gl_FragColor=vec4(mix(horizon,daylight,1.-exp(-h*8.8)),1.);
+        vec3 dusk=mix(vec3(.085,.055,.108),vec3(.003,.005,.025),smoothstep(.0,.52,h));
+        dusk+=cover*vec3(.035,.032,.055)*relief;
+        gl_FragColor=vec4(mix(mix(horizon,daylight,1.-exp(-h*8.8)),dusk,night),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -123,10 +126,10 @@ function addRiver() {
   const water = new T.Mesh(
     new T.PlaneGeometry(5400, 280),
     new T.ShaderMaterial({
-      uniforms: { clock },
+      uniforms: { clock, night },
       vertexShader: `varying vec3 point;
     void main(){point=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);}`,
-      fragmentShader: `uniform float clock; varying vec3 point;
+      fragmentShader: `uniform float clock,night; varying vec3 point;
     void main(){
       vec3 v=normalize(cameraPosition-point);
       vec2 p=point.xz,grad=vec2(0.);
@@ -156,7 +159,20 @@ function addRiver() {
       col+=vec3(4.,3.7,2.6)*shimmer;
       col*=.45+.55*smoothstep(0.,8.,shore);
       col*=.48+.52*smoothstep(11.,16.,min(abs(point.x),abs(point.x-1190.)));
-      gl_FragColor=vec4(mix(col,vec3(.687,.73,.745),1.-exp(-.000000757*dot(cameraPosition-point,cameraPosition-point))),1.);
+      if(night>.5){
+        vec3 dark=vec3(.004,.009,.025)+f*vec3(.026,.027,.045);
+        float ripple=sin(point.z*1.8+clock*2.+point.x*.26)*sin(point.x*.91-clock*.7);
+        float glint=clamp(.28+grad.y*2.8+ripple*.32,.04,1.);
+        float scatter=bank.x+grad.y*shore*.71+ripple*(1.+shore*.063);
+        float streak=pow(max(0.,cos(scatter*.31416)),12.)*glint;
+        streak*=.59+.41*sin(scatter*.126+1.8);
+        dark+=vec3(.96,.5,.12)*streak*exp(-shore*.029);
+        float lights=exp(-abs(point.x-130.+grad.x*80.)*.023)*exp(-abs(point.z+540.)*.012);
+        dark+=vec3(.46,.038,.95)*lights*(.09+glint*glint*1.3+streak);
+        dark+=vec3(.89,.43,.07)*exp(-abs(point.x+149.+grad.x*200.)*.008)*exp(-abs(point.z+260.)*.014)*(.06+glint*.47+streak);
+        col=dark;
+      }
+      gl_FragColor=vec4(mix(col,mix(vec3(.687,.73,.745),vec3(.04,.026,.07),night),1.-exp(-.000000757*dot(cameraPosition-point,cameraPosition-point))),1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -1389,6 +1405,32 @@ function addPeople() {
       depthWrite: false,
     }),
   )
+  const footballTexture = document.createElement('canvas')
+  footballTexture.width = 256
+  footballTexture.height = 128
+  const brush = footballTexture.getContext('2d')
+  brush.fillStyle = '#fff7da'
+  brush.fillRect(0, 0, 256, 128)
+  brush.fillStyle = '#19263a'
+  for (let j = 0; j < 4; j++)
+    for (let k = -1; k < 6; k++) {
+      brush.beginPath()
+      for (let a = 0; a < 5; a++)
+        brush.lineTo(
+          (k + 0.5 * (j % 2)) * 51.2 + 12 * Math.cos((a * tau) / 5),
+          16 + j * 32 + 11 * Math.sin((a * tau) / 5),
+        )
+      brush.closePath()
+      brush.fill()
+    }
+  const leather = new T.CanvasTexture(footballTexture)
+  leather.colorSpace = T.SRGBColorSpace
+  const footballs = pool(
+    new T.SphereGeometry(1, 20, 14),
+    2,
+    new T.MeshStandardMaterial({ map: leather }),
+  )
+  const block = pool(new T.BoxGeometry(), 180)
   const people = Array.from({ length: 56 }, (_, i) => {
     const side = i % 2 ? 1 : -1,
       dir = i % 4 < 2 ? 1 : -1
@@ -1414,23 +1456,103 @@ function addPeople() {
     meshes.forEach((m) => (m.count = 0))
     people.forEach(
       ({ dir, x, z, speed, scale, coat, skin, hair, pants }, i) => {
-        const advance = t * speed
-        const Z = dir * (((z + advance + 200) % 400) - 200),
-          dist = (x - p.x) ** 2 + (Z - p.z) ** 2 + p.y * p.y
+        let advance = t * speed,
+          Z = dir * (((z + advance + 200) % 400) - 200),
+          heading = dir === 1 ? 0 : Math.PI
+        let moving = 1,
+          base = 0.025,
+          bag = false,
+          shop = false,
+          kick = 0
+        const football = i < 4,
+          dog = i >= 4 && i < 16,
+          shopper = i >= 16 && i < 32
+        // Two pairs pass a ball across the grass. The receiver steps into each pass.
+        if (football) {
+          const side = i % 2 ? 1 : -1,
+            lane = Math.floor(i / 2)
+          const clock = t / 1.85 + lane * 0.51,
+            cycle = clock % 2
+          const contact =
+            side < 0 ? Math.min(cycle, 2 - cycle) : Math.abs(cycle - 1)
+          kick = Math.max(0, 1 - contact * 6)
+          x = -99 + side * (5.8 + 0.35 * Math.sin(contact * Math.PI))
+          Z = -92 - 19 * lane + 0.12
+          heading = (-side * Math.PI) / 2
+          base = 0.2
+          coat = side < 0 ? 0xca2b40 : 0x137bd6
+          pants = 0x152944
+          moving = 0.14
+          advance = t * 1.8
+          if (side === -1) {
+            const u = clock % 1
+            pivot.position.set(
+              -99 + (cycle < 1 ? 1 : -1) * (u - 0.5) * 10.6,
+              0.325 + 1.4 * u * (1 - u),
+              Z - 0.12,
+            )
+            pivot.rotation.set(0, 0, t * 6)
+            pivot.scale.setScalar(0.115)
+            pivot.updateMatrix()
+            footballs.setMatrixAt(footballs.count, pivot.matrix)
+            footballs.setColorAt(footballs.count++, paint.setHex(0xffffff))
+          }
+        } else if (shopper) {
+          // Follow a door, counter and exit route. Pick up the bag after browsing.
+          const side = i % 2 ? 1 : -1,
+            row = [48, 64, 16, 0, 96, -48, -112, 144][(i - 16) >> 1]
+          const u = (t + (i - 17) * 2.7 + 36) % 36
+          const path = [
+            [0, 6.3, -6],
+            [5, 6.3, 0],
+            [14, 17, 0],
+            [16, 17, 2.85],
+            [21, 17, 2.85],
+            [23, 17, 0.68],
+            [32, 7.3, 0.68],
+            [36, 6.3, -6],
+          ]
+          let j = 0
+          while (path[j + 1][0] < u) j++
+          const [a, b, c] = path[j],
+            [end, d, e] = path[j + 1],
+            q = (u - a) / (end - a)
+          x = side * (b + (d - b) * q)
+          Z = row + c + (e - c) * q
+          base = Math.abs(x) > 9 ? 0.055 : 0.025
+          shop = j === 3
+          bag = u >= 20.4
+          heading = shop ? 0 : Math.atan2(side * (d - b), e - c)
+          moving = shop ? 0 : 1
+          advance = 1.2 * (u - Math.min(5, Math.max(0, u - 16)))
+        } else if (dog) {
+          const side = i % 2 ? 1 : -1
+          x = side * 6.5
+          const walk = (t + (i - 5) * 4 + 60) % 60
+          const u = walk < 30 ? walk : 60 - walk
+          Z = Math.floor((i - 4) / 2) * 48 - 126 + 1.26 * Math.min(27, u)
+          if (i <= 5) Z += 184
+          moving = u < 27 ? 1 : 0
+          heading = walk < 30 ? 0 : Math.PI
+          advance = u * 1.26
+        }
+        const dist = (x - p.x) ** 2 + (Z - p.z) ** 2 + p.y * p.y
         if (dist > 160 * 160) return
         const phase = (tau * advance) / (1.46 * scale) + i,
-          hip = 0.903 - 0.022 * Math.cos(2 * phase),
-          sway = 0.021 * Math.sin(phase)
+          hip = 0.903 - 0.022 * Math.cos(2 * phase) * moving,
+          sway = 0.021 * Math.sin(phase) * moving
+        const cos = Math.cos(heading),
+          sin = Math.sin(heading)
         const dark = 0x201c1d,
           shoe = i % 3 ? dark : 0xe3e1d7,
           scarf = [0x8d3536, 0x234853, 0xd4b992, 0x62636c][i % 4]
         function put(m, X, Y, D, w, h, d, color, angle = 0, roll = 0) {
           pivot.position.set(
-            x + dir * X * scale,
-            Y * scale,
-            Z + dir * D * scale,
+            x + (cos * X + sin * D) * scale,
+            base + Y * scale,
+            Z + (cos * D - sin * X) * scale,
           )
-          pivot.rotation.set(angle, dir === 1 ? 0 : Math.PI, roll, 'YXZ')
+          pivot.rotation.set(angle, heading, roll, 'YXZ')
           pivot.scale.set(w * scale, h * scale, d * scale)
           pivot.updateMatrix()
           m.setMatrixAt(m.count, pivot.matrix)
@@ -1448,6 +1570,76 @@ function addPeople() {
             c,
             Math.atan2(z1 - z2, y1 - y2),
           )
+        }
+        if (dog) {
+          const fur = i % 3 === 0 ? 0x54382b : i % 3 === 1 ? 0xc28548 : 0xceb99b
+          const step = phase * 1.75,
+            dx = 0.86,
+            dz = 0.68 + 0.14 * Math.sin(t * 2),
+            h = 0.42 + 0.021 * moving * Math.cos(step * 2)
+          put(ball, dx, h, dz, 0.154, 0.17, 0.36, fur)
+          put(ball, dx, h + 0.16, dz + 0.29, 0.142, 0.157, 0.153, fur)
+          put(ball, dx, h + 0.1, dz + 0.43, 0.095, 0.072, 0.115, 0xd9b38a)
+          put(ball, dx, h + 0.13, dz + 0.523, 0.052, 0.041, 0.045, dark)
+          put(ball, dx, h + 0.07, dz + 0.22, 0.158, 0.035, 0.15, 0xd33529)
+          put(
+            ball,
+            dx + 0.08 * Math.sin(t * 7),
+            h + 0.126,
+            dz - 0.37,
+            0.039,
+            0.042,
+            0.2,
+            fur,
+            0.81,
+          )
+          for (const a of [-1, 1]) {
+            put(
+              ball,
+              dx + a * 0.13,
+              h + 0.135,
+              dz + 0.27,
+              0.05,
+              0.125,
+              0.068,
+              0x563627,
+            )
+            put(
+              ball,
+              dx + a * 0.061,
+              h + 0.18,
+              dz + 0.414,
+              0.019,
+              0.018,
+              0.019,
+              dark,
+            )
+            for (const b of [-1, 1]) {
+              const reach = Math.sin(step) * a * b * moving
+              segment(
+                dx + a * 0.096,
+                h - 0.03,
+                dz + b * 0.203,
+                0.045 + 0.08 * Math.max(0, reach),
+                dz + b * 0.203 + 0.139 * reach,
+                0.053,
+                fur,
+              )
+            }
+          }
+          for (let k = 0; k < 24; k++) {
+            const q = k / 23
+            put(
+              ball,
+              0.24 + (dx - 0.24) * q,
+              0.79 + q * (h + 0.12 - 0.79) - 0.5 * q * (1 - q),
+              0.12 + q * (dz + 0.11),
+              0.021,
+              0.018,
+              0.029,
+              0xaa3325,
+            )
+          }
         }
         const Y = hip + 0.72
         put(shadow, 0, 0.012, 0, 0.26, 0.008, 0.405, 0x08090b)
@@ -1490,10 +1682,13 @@ function addPeople() {
           // Plant each foot for half a stride and bend the knee during recovery.
           const swing = Math.max(0, -Math.sin(a)),
             az =
-              u < 0.5
-                ? 0.365 - u * 1.46
-                : -0.365 + 0.73 * (2 * u - 1) ** 2 * (5 - 4 * u)
-          const ay = 0.082 + 0.137 * swing,
+              moving *
+                (u < 0.5
+                  ? 0.365 - u * 1.46
+                  : -0.365 + 0.73 * (2 * u - 1) ** 2 * (5 - 4 * u)) +
+              (side === 1 ? 0.48 * kick : 0)
+          const ay =
+              0.082 + 0.137 * swing * moving + (side === 1 ? 0.22 * kick : 0),
             reach = Math.hypot(hip - ay, az)
           const bend = Math.sqrt(Math.max(0.0009, 0.455 ** 2 - reach ** 2 / 4))
           const ky = (hip + ay) / 2 + (bend * az) / reach,
@@ -1513,9 +1708,33 @@ function addPeople() {
             0.46 * swing,
           )
           const sx = sway + side * 0.201,
-            ez = -0.024 - 0.15 * Math.cos(a),
-            wz = 2 * ez + 0.106,
-            wy = hip - 0.112 + 0.06 * Math.cos(a) ** 2
+            ez = -0.024 - 0.15 * Math.cos(a) * moving,
+            wz = dog && side > 0 ? 0.12 : shop ? 0.4 : 2 * ez + 0.106,
+            wy = shop
+              ? 1.18 + 0.07 * Math.sin(t * 4)
+              : hip - 0.112 + 0.06 * Math.cos(a) ** 2
+          if (bag && side === 1) {
+            put(
+              block,
+              sx + 0.084,
+              wy - 0.37,
+              wz,
+              0.18,
+              0.37,
+              0.32,
+              i % 2 ? 0xe3b068 : 0x57968a,
+            )
+            for (const sign of [-1, 1])
+              segment(
+                sx + 0.04,
+                wy - 0.04,
+                wz,
+                wy - 0.21,
+                wz + 0.1 * sign,
+                0.012,
+                0x6b4621,
+              )
+          }
           put(ball, sx, hip + 0.36, 0.018, 0.084, 0.114, 0.095, coat)
           segment(sx, hip + 0.403, 0.014, hip + 0.133, ez, 0.082, coat)
           segment(sx, hip + 0.133, ez, wy, wz, 0.068, coat)
@@ -2504,5 +2723,145 @@ function addEmbankment() {
     })
     mesh.castShadow = mesh.receiveShadow = true
     world.add(mesh)
+  }
+}
+// Emissive accents are batched and only drawn at night.
+function addNightLights() {
+  const accents = new T.Group()
+  world.add(accents)
+  const lamps = [],
+    temp = new T.Object3D()
+  function lamp(x, y, z, w, h, d, color) {
+    lamps.push([x, y, z, w, h, d, color])
+  }
+  for (const radius of [60, 63]) {
+    const ring = new T.Mesh(
+      new T.TorusGeometry(radius, 0.62, 6, 160),
+      new T.MeshBasicMaterial({ color: 0xe295ff }),
+    )
+    ring.position.set(130, 70, -572.6)
+    accents.add(ring)
+  }
+  for (let i = 0; i < 128; i++) {
+    const a = (i * Math.PI) / 64
+    lamp(130 + 63 * Math.cos(a), 70 + 63 * Math.sin(a), -571, 1, 1, 1, 0xffccff)
+  }
+  for (let x = -2200; x <= 2200; x += 20)
+    for (const z of [-258.8, -541.2]) {
+      if (Math.abs(x) > 15 && Math.abs(x - 1190) > 17)
+        lamp(x, 5, z, 0.66, 1, 0.66, 0xffd597)
+    }
+  for (const s of [-1, 1])
+    for (let z = -270; z >= -540; z -= 20)
+      lamp(s * 11.6, 5, z, 0.6, 1, 0.6, 0xffefb6)
+  const bulbs = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshBasicMaterial(),
+    lamps.length,
+  )
+  lamps.forEach(([x, y, z, w, h, d, c], i) => {
+    temp.position.set(x, y, z)
+    temp.scale.set(w, h, d)
+    temp.updateMatrix()
+    bulbs.setMatrixAt(i, temp.matrix)
+    bulbs.setColorAt(i, new T.Color(c))
+  })
+  accents.add(bulbs)
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 64
+  const ctx = canvas.getContext('2d'),
+    grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grad.addColorStop(0, '#ffffff')
+  grad.addColorStop(0.2, '#ffffff55')
+  grad.addColorStop(1, '#ffffff00')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 64, 64)
+  const dots = new T.BufferGeometry().setFromPoints(
+    lamps.map((a) => new T.Vector3(...a.slice(0, 3))),
+  )
+  dots.setAttribute(
+    'color',
+    new T.Float32BufferAttribute(
+      lamps.flatMap((a, i) => new T.Color(i < 128 ? 0xac24ff : a[6]).toArray()),
+      3,
+    ),
+  )
+  accents.add(
+    new T.Points(
+      dots,
+      new T.PointsMaterial({
+        size: 10,
+        map: new T.CanvasTexture(canvas),
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      }),
+    ),
+  )
+  const hemi = world.children.find((o) => o.isHemisphereLight)
+  const day = hemi.color.clone(),
+    ground = hemi.groundColor.clone()
+  // Give landmark stonework warm floodlighting, and light selected windows.
+  const seen = new Set()
+  world.traverse((o) => {
+    const m = o.material
+    if (
+      !m ||
+      !o.isInstancedMesh ||
+      seen.has(m) ||
+      !(m.isMeshStandardMaterial || m.isMeshLambertMaterial)
+    )
+      return
+    seen.add(m)
+    const compile = m.onBeforeCompile,
+      cache = m.customProgramCacheKey()
+    m.customProgramCacheKey = () => cache + '-dusk'
+    m.onBeforeCompile = function (shader, r) {
+      compile.call(m, shader, r)
+      shader.uniforms.night = night
+      shader.vertexShader =
+        'varying vec3 districtPos;\n' +
+        shader.vertexShader.replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\n districtPos=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;',
+        )
+      shader.fragmentShader =
+        'varying vec3 districtPos; uniform float night;\n' +
+        shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `
+    if(night>.5){
+      vec3 q=districtPos;
+      if(q.x< -42.&&q.x> -342.&&q.z< -151.&&q.z> -260.&&q.y>1.)
+        outgoingLight+=diffuseColor.rgb*vec3(1.68,.89,.25)*(.65+.35*cos(q.x*.58));
+      if(q.x>60.&&q.x<200.&&q.z< -567.&&q.z> -605.&&q.y>5.)
+        outgoingLight+=diffuseColor.rgb*vec3(.91,.09,1.75);
+      if(abs(q.x-1190.)<20.&&q.z< -260.&&q.z> -540.)
+        outgoingLight+=diffuseColor.rgb*vec3(.55,.66,.95);
+      if(q.y>4.&&diffuseColor.b>diffuseColor.r*1.19&&diffuseColor.b<.4){
+        vec3 tile=floor(q/vec3(3.,3.6,3.));
+        if(fract(sin(dot(tile,vec3(31.,17.,61.)))*4321.)>.64)outgoingLight+=vec3(.56,.32,.13);
+      }
+    }
+    #include <opaque_fragment>`,
+        )
+    }
+  })
+  return function setNight(enabled) {
+    night.value = enabled ? 1 : 0
+    accents.visible = enabled
+    sunlight.intensity = enabled ? 0.48 : 2.65
+    sunlight.color.setHex(enabled ? 0xb2cffa : 0xffe2b9)
+    hemi.intensity = enabled ? 0.89 : 1.97
+    if (enabled) {
+      hemi.color.setHex(0x91abeb)
+      hemi.groundColor.setHex(0x756582)
+    } else {
+      hemi.color.copy(day)
+      hemi.groundColor.copy(ground)
+    }
+    world.fog.color.setHex(enabled ? 0x392e51 : 0xd8dee0)
+    el('light').textContent = enabled ? 'N · Daylight' : 'N · Night'
   }
 }
