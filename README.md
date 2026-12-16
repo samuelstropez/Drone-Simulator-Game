@@ -2,6 +2,12 @@
 
 Fly a drone in first person through a stylised London riverside district. Slip through shop doorways, skim past red double-deckers and climb above the Thames for a view of the clock tower and observation wheel.
 
+## Riverside edition
+
+The 4.6 km × 4.6 km flight area uses one world unit per metre. Its London-inspired layout is fictional. Explore 50 shops along the starting street, watch 56 animated pedestrians and follow the river to the observation wheel. The wider skyline uses buildings with solid exteriors.
+
+For a skyline view, start **Free flight** and press **F**. Drag to turn, hold **Shift + W** to cover longer distances and press **R** to return to street level. Select **Smooth** if rendering slows down. The 4K option sets a resolution target and does not guarantee a frame rate.
+
 ## How to play
 
 Open `index.html` in a desktop browser, or right-click it in VS Code and select **Open with Live Server** if you have the extension installed. The game loads Three.js from a CDN, so you’ll need an internet connection.
@@ -22,6 +28,7 @@ Choose a mode from the start screen.
 | Hold the left mouse button and drag | Turn and look up or down |
 | Hold Shift while moving | Boost speed |
 | Release movement keys | Slow to a hover |
+| F | Jump to the aerial viewpoint in free flight |
 | R | Return to the last checkpoint, or the starting position in free flight |
 | Esc | Pause or resume |
 
