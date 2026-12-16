@@ -127,7 +127,7 @@ function setQuality() {
   const high = Number(qualityBox.value) >= 2
   const size = Math.min(
     renderer.capabilities.maxTextureSize,
-    high ? 4096 : qualityBox.value === '.65' ? 1024 : 2048,
+    high ? 4096 : Number(qualityBox.value) === 0.65 ? 1024 : 2048,
   )
   const shadow = sunlight.shadow
   shadow.mapSize.set(size, size)
@@ -146,6 +146,7 @@ function setQuality() {
   })
 }
 setQuality()
+const visibility = prepareVisibility(world, cam, sunlight)
 const route = [
   [0, 2, 48, 'High Street'],
   [18, 2, 48, 'Through the shop'],
@@ -185,6 +186,7 @@ function respawn() {
   if (race) {
     let d = route[idx].p.clone().sub(p)
     yaw = Math.atan2(d.x, -d.z)
+    pitch = Math.atan2(d.y, Math.hypot(d.x, d.z))
   }
 }
 function start(mode) {
@@ -280,6 +282,7 @@ function blocked({ x, y, z }) {
       return true
   return false
 }
+const flightVector = new V()
 function step(dt) {
   time += dt
   yaw += (key('ArrowRight') - key('ArrowLeft')) * dt * 1.95
@@ -287,11 +290,12 @@ function step(dt) {
     s = Math.sin(yaw),
     f = key('KeyW') - key('KeyS'),
     r = key('KeyD') - key('KeyA')
-  const desired = new V(
-    c * r + s * f * Math.cos(pitch),
-    key('ArrowUp') - key('ArrowDown') + f * Math.sin(pitch),
-    s * r - c * f * Math.cos(pitch),
-  )
+  const desired = flightVector
+    .set(
+      c * r + s * f * Math.cos(pitch),
+      key('ArrowUp') - key('ArrowDown') + f * Math.sin(pitch),
+      s * r - c * f * Math.cos(pitch),
+    )
     .normalize()
     .multiplyScalar(
       key('ShiftLeft') || key('ShiftRight') ? (race ? 25 : 55) : 8,
@@ -450,6 +454,7 @@ function draw() {
     fps +
     ' FPS'
   radar(target)
+  visibility.refresh(renderer.shadowMap.needsUpdate)
   renderer.render(world, cam)
 }
 let last = performance.now(),

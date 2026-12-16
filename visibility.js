@@ -1,0 +1,173 @@
+// Spatial index for the large, static instanced meshes. Geometry and materials
+// stay shared so a visible batch still costs one draw call per render pass.
+function prepareVisibility(scene, camera, sun) {
+  const cameraVolume = new T.Frustum()
+  const shadowVolume = new T.Frustum()
+  const projection = new T.Matrix4()
+  const local = new T.Matrix4()
+  const box = new T.Box3()
+  const batches = []
+  const streams = []
+  const previous = new T.Vector3(Infinity, 0, 0)
+  const orientation = new T.Quaternion()
+  let aspect = 0,
+    shadowPass = false
+  const counters = { total: 0, submitted: 0, updates: 0 }
+
+  scene.updateMatrixWorld(true)
+  for (const mesh of scene.children) {
+    if (!mesh.isInstancedMesh) continue
+    if (
+      !mesh.frustumCulled ||
+      mesh.instanceMatrix.usage === T.DynamicDrawUsage
+    ) {
+      streams.push(mesh)
+      continue
+    }
+    if (
+      mesh.count < 180 ||
+      mesh.count !== mesh.instanceMatrix.count ||
+      mesh.material.transparent ||
+      mesh.morphTexture
+    )
+      continue
+    // Static meshes keep their original bounding sphere for Three's own
+    // frustum test, even when a previous frame submitted zero instances.
+    mesh.computeBoundingSphere()
+    mesh.geometry.computeBoundingBox()
+    const cells = new Map()
+    const n = mesh.count
+    for (let i = 0; i < n; i++) {
+      mesh.getMatrixAt(i, local)
+      local.premultiply(mesh.matrixWorld)
+      box.copy(mesh.geometry.boundingBox).applyMatrix4(local)
+      const e = local.elements
+      const key = Math.floor(e[12] / 80) * 10000 + Math.floor(e[14] / 80)
+      if (!cells.has(key))
+        cells.set(key, { bounds: new T.Box3(), ids: [], active: false })
+      const group = cells.get(key)
+      group.bounds.union(box)
+      group.ids.push(i)
+    }
+    if (cells.size < 2) continue
+    const groups = [...cells.values()]
+    const attributes = [mesh.instanceMatrix, mesh.instanceColor].filter(Boolean)
+    const packed = attributes.map((attribute) => {
+      const src = attribute.array,
+        stride = attribute.itemSize
+      const ordered = new Float32Array(src.length)
+      let cursor = 0
+      for (const group of groups) {
+        group.first = cursor
+        for (const id of group.ids) {
+          for (let k = 0; k < stride; k++)
+            ordered[cursor * stride + k] = src[id * stride + k]
+          cursor++
+        }
+      }
+      attribute.setUsage(T.DynamicDrawUsage)
+      return { attribute, ordered, stride }
+    })
+    for (const group of groups) {
+      group.length = group.ids.length
+      delete group.ids
+      group.sphere = group.bounds.getBoundingSphere(new T.Sphere())
+      group.sphere.radius += 4
+    }
+    batches.push({ mesh, groups, packed, initial: true })
+    counters.total += n
+  }
+
+  function updateRange(attr, count) {
+    if (!attr || !count) return
+    attr.clearUpdateRanges()
+    attr.addUpdateRange(0, count * attr.itemSize)
+  }
+
+  function refresh(updateShadows) {
+    // The animated pools often use only a fraction of their allocated capacity.
+    for (const mesh of streams) {
+      updateRange(mesh.instanceMatrix, mesh.count)
+      updateRange(mesh.instanceColor, mesh.count)
+    }
+    if (
+      !updateShadows &&
+      !shadowPass &&
+      camera.aspect === aspect &&
+      previous.distanceToSquared(camera.position) < 4 &&
+      Math.abs(orientation.dot(camera.quaternion)) > 0.999965
+    )
+      return
+    shadowPass = updateShadows
+    aspect = camera.aspect
+    previous.copy(camera.position)
+    orientation.copy(camera.quaternion)
+    camera.updateMatrixWorld()
+    cameraVolume.setFromProjectionMatrix(
+      projection.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    )
+    // Retain offscreen casters when the shadow map is going to be regenerated.
+    if (updateShadows) {
+      sun.updateMatrixWorld()
+      sun.target.updateMatrixWorld()
+      sun.shadow.updateMatrices(sun)
+      const sc = sun.shadow.camera
+      shadowVolume.setFromProjectionMatrix(
+        projection.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse),
+      )
+    }
+    counters.submitted = 0
+    for (const batch of batches) {
+      const { mesh, groups, packed } = batch
+      let changed = batch.initial
+      for (const group of groups) {
+        const { sphere } = group
+        // Leave a conservative margin for small camera turns between refreshes.
+        const distance = sphere.center.distanceTo(camera.position)
+        const radius = sphere.radius + distance * 0.023
+        let keep = distance - sphere.radius < 3200
+        if (keep)
+          for (const plane of cameraVolume.planes) {
+            if (plane.distanceToPoint(sphere.center) < -radius) {
+              keep = false
+              break
+            }
+          }
+        if (!keep && updateShadows && mesh.castShadow)
+          keep = shadowVolume.intersectsBox(group.bounds)
+        if (group.active !== keep) {
+          group.active = keep
+          changed = true
+        }
+      }
+      if (changed) {
+        batch.initial = false
+        let count = 0
+        for (const group of groups)
+          if (group.active) {
+            for (const { attribute, ordered, stride } of packed) {
+              attribute.array.set(
+                ordered.subarray(
+                  group.first * stride,
+                  (group.first + group.length) * stride,
+                ),
+                count * stride,
+              )
+            }
+            count += group.length
+          }
+        mesh.count = count
+        for (const { attribute } of packed) {
+          updateRange(attribute, count)
+          if (count) attribute.needsUpdate = true
+        }
+        counters.updates++
+      }
+      counters.submitted += mesh.count
+    }
+  }
+  return { refresh, counters }
+}
