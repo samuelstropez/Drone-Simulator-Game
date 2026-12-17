@@ -72,6 +72,8 @@ function addShops() {
     ['LARK & RYE', 'BAKERY', 0x825438],
     ['WEST END', 'RECORDS', 0x293b44],
     ['THE ARCADE', 'ART & DESIGN', 0x542739],
+    ['MARKET LANE', 'FRESH GROCERIES', 0x284c3d],
+    ['CIRCUIT', 'ELECTRONICS', 0x2d4258],
   ]
   const signs = brands.map(([name, type, col]) =>
     texture(768, 96, (c, w, h) => {
@@ -131,6 +133,39 @@ function addShops() {
   }
   fronts.forEach((a, i) => pack(a, (i % 2) * 1024, Math.floor(i / 2) * 256))
   signs.forEach((a, i) => pack(a, (i % 2) * 768, 768 + Math.floor(i / 2) * 96))
+  // Two more rows of shelves and ten interior signs fit the unused corners
+  // of the same atlas. All text is painted once at startup.
+  const departments = [
+    ['THE READING ROOM', 'NEW RELEASES   /   LONDON HISTORY   /   RARE BOOKS'],
+    ['FRESHLY ROASTED', 'ESPRESSO    £2.40      FLAT WHITE    £3.60      TEA    £2.75'],
+    ['CUT FLOWERS', 'SEASONAL BLOOMS    /    HAND-TIED BOUQUETS'],
+    ['THE GUILD', 'HOUSE SPECIALS    /    BRITISH ALES    /    SUNDAY ROAST'],
+    ['BESPOKE', 'SUITING    /    SHIRTS    /    ALTERATIONS'],
+    ['FROM THE OVEN', 'SOURDOUGH    /    PASTRIES    /    SEEDED RYE'],
+    ['NOW SPINNING', 'NEW ARRIVALS    /    RARE PRESSINGS    /    JAZZ'],
+    ['EXHIBITION', 'WORKS ON PAPER     •     LONDON SERIES'],
+    ['FARM TO TABLE', 'LOCAL PRODUCE   /   PANTRY   /   DELICATESSEN'],
+    ['SOUND & VISION', 'LAPTOPS    /    AUDIO    /    ACCESSORIES'],
+  ].map(([title, line], id) => {
+    const mat = texture(512, 128, (c, w, h) => {
+      c.fillStyle = '#1e2221'
+      c.fillRect(0, 0, w, h)
+      c.strokeStyle = '#b99757'
+      c.lineWidth = 3
+      c.strokeRect(5, 5, w - 10, h - 10)
+      c.textAlign = 'center'
+      c.font = 'bold 35px Georgia, serif'
+      c.fillStyle = '#ffedce'
+      c.fillText(title, 256, 59)
+      c.fillStyle = '#f1c783'
+      c.font = 'bold 15px Arial'
+      c.fillText(line, 256, 94, 480)
+    })
+    if (id < 4) pack(mat, 1024 + (id % 2) * 512, 512 + Math.floor(id / 2) * 128)
+    else if (id < 7) pack(mat, 1536, 768 + (id - 4) * 128)
+    else pack(mat, 1024 + (id % 2) * 512, 1760 + Math.floor((id - 7) / 2) * 128)
+    return mat
+  })
   const displays = brands.map((_, id) => {
     const mat =
       id === 0
@@ -155,7 +190,18 @@ function addShops() {
               for (let m = 0; m < 12; m++) {
                 const x = m * 42 + 23
                 g.fillStyle = palette[(id * m + 3 * j) % 7]
-                if (id === 1 || id === 3) {
+                if (id === 1) {
+                  // Coffee bags, rolled tops and roast labels.
+                  g.fillRect(x - 15, y - 49, 30, 49)
+                  g.fillStyle = '#c4a377'
+                  g.fillRect(x - 14, y - 55, 28, 7)
+                  g.fillStyle = '#f5e3bb'
+                  g.fillRect(x - 11, y - 40, 22, 25)
+                  g.fillStyle = '#785741'
+                  g.beginPath()
+                  g.ellipse(x, y - 29, 4, 7, 0.52, 0, 7)
+                  g.fill()
+                } else if (id === 3) {
                   g.fillRect(x - 9, y - 41, 18, 40)
                   g.fillRect(x - 4, y - 59, 8, 19)
                   g.fillStyle = '#ddbc7f'
@@ -164,6 +210,21 @@ function addShops() {
                   g.fillRect(x - 9, y - 33, 18, 17)
                   g.fillStyle = '#64372a'
                   g.fillRect(x - 5, y - 29, 10, 3)
+                } else if (id === 8) {
+                  g.fillRect(x - 15, y - 53, 31, 53)
+                  g.fillStyle = '#f0e5c2'
+                  g.fillRect(x - 15, y - 50, 31, 16)
+                  g.fillStyle = '#28362f'
+                  g.fillRect(x - 10, y - 43, 21, 3)
+                  g.fillStyle = '#e4a550'
+                  g.fillRect(x - 8, y - 23, 16, 11)
+                } else if (id === 9) {
+                  g.fillStyle = '#d2d7dc'
+                  g.fillRect(x - 17, y - 55, 34, 55)
+                  g.fillStyle = '#233446'
+                  g.fillRect(x - 11, y - 47, 22, 33)
+                  g.fillStyle = '#6f9ed1'
+                  g.fillRect(x - 9, y - 44, 18, 25)
                 } else if (id === 5) {
                   g.fillStyle = '#d99e57'
                   g.beginPath()
@@ -201,7 +262,7 @@ function addShops() {
               g.fillRect(0, y + 7, 512, 5)
             }
           })
-    pack(mat, (id % 4) * 512, 1152 + Math.floor(id / 4) * 256)
+    pack(mat, (id % 4) * 512, 1248 + Math.floor(id / 4) * 256)
     return mat
   })
   const atlasMap = new T.CanvasTexture(atlas)
@@ -218,8 +279,8 @@ function addShops() {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `
-      if(vMapUv.y<0.625) {
-        float letters=step(0.44,vMapUv.y);
+      if(vMapUv.y<0.625 || (vMapUv.y<0.75 && vMapUv.x>0.5)) {
+        float letters=step(0.39,vMapUv.y);
         outgoingLight+=diffuseColor.rgb*vec3(1.,.75,.39)*mix(.26,.8,letters);
       }
       #include <opaque_fragment>`,
@@ -266,13 +327,64 @@ function addShops() {
   })
   const light = new T.MeshBasicMaterial({ color: 0xffecc4 })
   const board = new T.PlaneGeometry()
+  const fittings = new T.MeshLambertMaterial()
+  const round = new T.MeshPhongMaterial({ shininess: 24, specular: 0x393635 })
+  const foliage = new T.MeshLambertMaterial()
+  const details = new Map([
+    [fittings, cube],
+    [round, new T.CylinderGeometry(0.5, 0.5, 1, 10)],
+    [foliage, new T.IcosahedronGeometry(0.5)],
+  ])
+
+  // Indirect light under pendants and contact darkening near counters and
+  // shelving, evaluated in local shop coordinates without extra shadow maps.
+  for (const mat of [plain, fittings, round, foliage, oak, printed]) {
+    const compile = mat.onBeforeCompile
+    const key = mat.customProgramCacheKey()
+    mat.customProgramCacheKey = () => key + '-shop-interior'
+    mat.onBeforeCompile = function (shader, renderer) {
+      compile.call(mat, shader, renderer)
+      shader.vertexShader =
+        'varying vec3 shopPos;\n' +
+        shader.vertexShader.replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\nshopPos=(instanceMatrix*vec4(transformed,1.)).xyz;',
+        )
+      shader.fragmentShader = 'varying vec3 shopPos;\n' +
+        shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `
+          #include <color_fragment>
+          float front = abs(shopPos.x) - 18.5;
+          float across = abs(mod(shopPos.z+8.,16.)-8.);
+          float level = shopPos.y;
+          float lamp = 0.;
+          if(abs(front)<9.5 && level<4.16 && abs(shopPos.z)<200.){
+            vec2 delta = vec2(max(abs(front)-4., abs(mod(front+1.,2.)-1.)), across-4.);
+            float spread = max(.5,3.9-level);
+            lamp = 1./(1.+4.*dot(delta,delta)/(spread*spread));
+            float aisle = length(max(abs(vec2(front,across-4.))-vec2(4.58,.74),vec2(0.)));
+            float display = length(max(vec2(abs(abs(front)-8.)-.8,abs(across-5.)-2.2),vec2(0.)));
+            float edge = min(min(aisle,display),6.86-across);
+            float shadow = smoothstep(.0,.85,edge+max(0.,level-.07));
+            float coving = smoothstep(.0,1.2,7.76-across+max(0.,4.-level));
+            diffuseColor.rgb *= (.54+.46*shadow) * (.52+.48*coving) * (1.-.12*smoothstep(3.25,4.16,level));
+          }`,
+        ).replace(
+          '#include <opaque_fragment>',
+          `outgoingLight+=diffuseColor.rgb*(.26+.77*lamp)*vec3(1.,.78,.53)
+             *step(abs(front),9.5)*step(level,4.16);
+          #include <opaque_fragment>`,
+        )
+    }
+  }
   for (const side of [-1, 1])
     for (let i = -12; i <= 12; i++) {
       const z = i * 16,
         floors = 2 + Math.floor(rnd() * 4),
         roof = 4.6 + floors * 3.6
       const n = Math.floor(rnd() * 5),
-        brand = (i + 12 + (side + 1) * 2) % 8,
+        brand = (i + 20 + (side < 0 ? 4 : 0)) % 10,
         paint = brands[brand][2],
         trim = stone[n]
       function put(material, x, y, d, w, h, l, color, rot = 0, tilt = 0) {
@@ -385,6 +497,7 @@ function addShops() {
           box(x + a * 0.15, 3.42, b * 5, 0.5, 0.17, 6, paint)
           box(x + a * 0.15, 3.32, b * 5, 0.5, 0.035, 6, 0xc69d58)
           box(x - a * 1.5, 0.47, b * 5, 1.6, 0.94, 4.4, 0x6c4831, true)
+          wall(side * (x - a * 1.5), 1.25, z + b * 5, 0.58, 0.62, 3.7)
           for (let j = -2; j <= 2; j++) {
             const height = 0.2 + rnd() * 0.65
             const product = [0xb87552, 0x9b3528, 0x4a6353, 0xdec89e, 0x283344][
@@ -447,35 +560,177 @@ function addShops() {
             0xffffff,
             a === 1 ? Math.PI : 0,
           )
-        box(18.5, 0.54, a * 4, 9, 1.08, 1.3, 0x674832, true)
-        box(18.5, 1.13, a * 4, 9.2, 0.12, 1.45, 0xd8b68c)
+        put(departments[brand], 18.5, 3.28, a * 7.64, 4.8, 1.2, 0, 0xffffff,
+          a > 0 ? Math.PI : 0)
+        // The middle four metres stay clear for the flight course. A clerk
+        // can stand behind the till, and shoppers approach the opposite bar.
+        const d = a * 4
+        function part(x, y, dz, w, h, l, color) {
+          box(x, y, d + dz, w, h, l, color, false, fittings)
+        }
+        function disc(x, y, dz, width, h, color) {
+          box(x, y, d + dz, width, h, width, color, false, round)
+        }
+        function solid(x, height, w, l) {
+          wall(side * x, height / 2, z + d, w, height, l)
+        }
+        const wood = [0x6c4730, 0x764d33, 0xb0895c, 0x553827, 0x895138][n]
+        const cream = 0xebd8b7
+        const brass = 0xc69b58
+        const served = [1, 3, 5].includes(brand)
+        const seats = served && a > 0
         for (let j = -2; j <= 2; j++) {
-          box(
-            18.5 + j * 3.5,
-            4.1,
-            a * 3.5,
-            1.7,
-            0.06,
-            0.23,
-            0xffffff,
-            false,
-            light,
-          )
-          box(18.5 + j * 2, 1.27, a * 4, 1, 0.17, 0.7, paint)
-          box(18.5 + j * 2, 1.38, a * 4, 0.78, 0.07, 0.48, gold)
-          box(18.5 + j * 2, 3.76, a * 4, 0.03, 0.8, 0.03, iron)
-          box(18.5 + j * 2, 3.36, a * 4, 0.57, 0.15, 0.57, paint)
-          box(
-            18.5 + j * 2,
-            3.27,
-            a * 4,
-            0.51,
-            0.06,
-            0.51,
-            0xffffff,
-            false,
-            lamps,
-          )
+          const x = 18.5 + j * 2
+          box(x, 3.86, d, 0.026, 0.6, 0.026, iron)
+          box(x, 3.54, d, 0.55, 0.15, 0.55, paint)
+          box(x, 3.45, d, 0.51, 0.055, 0.51, 0xffffff, false, lamps)
+          part(x, 3.68, 0, 0.16, 0.15, 0.16, brass)
+          part(x, 3.48, 0, 0.56, 0.025, 0.56, brass)
+          wall(side * x, 3.79, z + d, 0.55, 0.74, 0.55)
+        }
+        if (seats) {
+          // Banquette, pedestal tables, upholstered chairs and individual
+          // place settings. Keep the back and front exits accessible.
+          box(18.5, 0.29, 5.37, 10.8, 0.48, 0.65, wood)
+          box(18.5, 0.51, 5.37, 10.8, 0.13, 0.7, paint)
+          box(18.5, 0.84, 5.68, 10.8, 0.72, 0.16, paint)
+          wall(side * 18.5, 0.62, z + 5.4, 10.8, 1.17, 0.82)
+          for (const seatX of [14.5, 17, 19.5, 22]) {
+            disc(seatX, 0.1, 0.1, 0.68, 0.1, iron)
+            disc(seatX, 0.45, 0.1, 0.11, 0.69, brass)
+            disc(seatX, 0.81, 0.1, 1.31, 0.09, wood)
+            disc(seatX, 0.86, 0.1, 1.33, 0.035, cream)
+            wall(side * seatX, 0.46, z + 4.1, 1.32, 0.85, 1.32)
+            // A chair on the side of each table, clear of passing customers.
+            const seat = seatX + 0.94
+            part(seat, 0.46, 0.08, 0.46, 0.1, 0.48, paint)
+            part(seat + 0.21, 0.7, 0.08, 0.07, 0.47, 0.48, wood)
+            for (const leg of [-0.16, 0.16])
+              for (const edge of [-0.17, 0.17])
+                part(seat + leg, 0.23, 0.08 + edge, 0.05, 0.4, 0.05, wood)
+            wall(side * seat, 0.48, z + 4.08, 0.5, 0.96, 0.5)
+            disc(seatX, 0.892, 0.37, 0.22, 0.026, cream)
+            disc(seatX, 0.96, 0.37, 0.13, 0.12, paint)
+            disc(seatX, 1.023, 0.37, 0.107, 0.008, 0x4d2c1d)
+            part(seatX - 0.28, 0.99, -0.07, 0.055, 0.22, 0.24, iron)
+            part(seatX - 0.28, 1.025, -0.07, 0.062, 0.12, 0.212, cream)
+          }
+          continue
+        }
+
+        box(18.5, 0.57, d, 9, 1.04, 1.3, wood)
+        box(18.5, 1.14, d, 9.2, 0.12, 1.45, brand === 9 ? 0xabb9c5 : cream)
+        solid(18.5, 1.2, 9.2, 1.45)
+        part(18.5, 0.14, -a * 0.66, 9.1, 0.17, 0.055, iron)
+        part(18.5, 1.045, -a * 0.66, 9.1, 0.04, 0.06, brass)
+        for (let j = -2; j <= 2; j++)
+          part(18.5 + j * 1.76, 0.63, -a * 0.66, 1.62, 0.64, 0.045, paint)
+        if (a < 0) {
+          // Till, customer display and payment terminal facing the aisle.
+          part(18.5, 1.28, 0, 0.58, 0.16, 0.59, iron)
+          part(18.5, 1.48, 0, 0.12, 0.3, 0.09, iron)
+          part(18.5, 1.69, 0, 0.6, 0.38, 0.07, iron)
+          box(18.5, 1.69, d + 0.04, 0.52, 0.28, 0.014, 0x639d94, false, light)
+          for (let line = 0; line < 3; line++)
+            part(18.46, 1.76 - line * 0.07, 0.05, 0.32 - line * 0.07, 0.021, 0.01, cream)
+          part(18.08, 1.25, 0.34, 0.17, 0.1, 0.23, iron)
+          part(18.08, 1.306, 0.29, 0.12, 0.013, 0.09, 0x6cc7c7)
+          solid(18.5, 1.88, 0.61, 0.38)
+        }
+        for (let j = -2; j <= 2; j++) {
+          if (j === 0 && a < 0) continue
+          const x = 18.5 + j * 1.76
+          if (brand === 0) {
+            for (let k = -1; k <= 1; k++) {
+              const title = [paint, 0xa44e39, 0x3f5265][1 + k]
+              const h = k === 0 ? 0.29 : 0.18
+              part(x + k * 0.38, 1.2 + h / 2, 0, 0.31, h, 0.44, title)
+              part(x + k * 0.38, 1.2 + h, 0, 0.3, 0.04, 0.43, cream)
+              part(x + k * 0.38, 1.23 + h, 0, 0.32, 0.025, 0.45, title)
+              part(x + k * 0.38, 1.245 + h, 0, 0.2, 0.009, 0.07, brass)
+            }
+            solid(x, 1.54, 1.1, 0.46)
+          } else if (brand === 1 && Math.abs(j) === 1) {
+            // Espresso machine and stacked cups.
+            part(x, 1.25, 0, 0.94, 0.1, 0.72, iron)
+            part(x, 1.5, 0.23, 0.9, 0.43, 0.18, 0x95989a)
+            part(x, 1.7, 0, 0.96, 0.21, 0.68, paint)
+            part(x, 1.82, 0, 0.98, 0.04, 0.71, brass)
+            for (const k of [-0.24, 0, 0.24]) {
+              part(x + k, 1.7, 0.35, 0.16, 0.054, 0.02, brass)
+              for (let l = 0; l < 3; l++)
+                part(x + k, 1.38 + l * 0.065, 0.328, 0.17, 0.018, 0.02, iron)
+              disc(x + k, 1.94, 0, 0.16, 0.2, cream)
+              disc(x + k, 1.55, -0.15, 0.11, 0.1, 0x96999a)
+              disc(x + k, 1.38, -0.15, 0.15, 0.16, cream)
+            }
+            solid(x, 2.04, 0.99, 0.72)
+          } else if (brand === 2) {
+            for (const k of [-0.4, 0, 0.4]) {
+              const h = k === 0 ? 1.98 : 1.76
+              disc(x + k, 1.37, 0, 0.32, 0.34, 0xac684b)
+              disc(x + k, 1.54, 0, 0.37, 0.065, 0xd88150)
+              box(x + k, h - 0.17, d, 0.41, 0.55, 0.43, 0x336746, false, foliage)
+              for (let m = -1; m <= 1; m++)
+                box(x + k + m * 0.125, h, d + 0.12 * m, 0.23, 0.25, 0.25,
+                  [0xbb534c, 0xffbf71, 0xeeb0a9][1 + m], false, foliage)
+            }
+            solid(x, 2.03, 1.26, 0.5)
+          } else if (brand === 3) {
+            disc(x, 1.48, 0, 0.12, 0.56, brass)
+            part(x, 1.73, 0, 0.88, 0.11, 0.13, brass)
+            for (const k of [-0.31, 0, 0.31]) {
+              disc(x + k, 1.88, 0, 0.075, 0.24, iron)
+              part(x + k, 1.73, -0.09, 0.09, 0.065, 0.23, brass)
+              part(x + k, 1.73, 0.08, 0.17, 0.18, 0.05, cream)
+            }
+            solid(x, 2.01, 0.93, 0.31)
+          } else if (brand === 4) {
+            for (const k of [-0.56, 0.56])
+              part(x + k, 1.73, 0, 0.035, 1.06, 0.035, brass)
+            part(x, 2.26, 0, 1.19, 0.04, 0.04, brass)
+            for (let k = -2; k <= 2; k++) {
+              part(x + k * 0.2, 2.16, 0, 0.03, 0.2, 0.06, iron)
+              part(x + k * 0.2, 1.74, 0, 0.17, 0.68, 0.51,
+                [0x363d48, 0x482837, 0xd5d5bd, 0x676658, 0x52483c][k + 2])
+            }
+            solid(x, 2.29, 1.2, 0.53)
+          } else if (brand === 5 || brand === 8 || brand === 1) {
+            const baked = brand !== 8
+            part(x, 1.25, 0, 1.46, 0.1, 0.89, wood)
+            for (const k of [-1, 1])
+              part(x, 1.36, k * 0.42, 1.46, 0.18, 0.04, brass)
+            for (let k = -2; k <= 2; k++) {
+              const fill = baked ? 0xd59443 : [0x82a040, 0xc73e2f, 0xe9913d][(j + 3) % 3]
+              box(x + k * 0.265, 1.43, d, 0.29, 0.34, baked ? 0.78 : 0.31,
+                fill, false, foliage)
+              if (baked)
+                part(x + k * 0.265, 1.59, 0, 0.038, 0.032, 0.32, cream)
+            }
+            solid(x, 1.61, 1.46, 0.89)
+          } else if (brand === 6) {
+            part(x, 1.29, 0, 1.07, 0.18, 0.77, 0x835135)
+            disc(x - 0.08, 1.39, 0, 0.69, 0.04, 0x181a1e)
+            disc(x - 0.08, 1.42, 0, 0.2, 0.023, 0xd56344)
+            part(x + 0.26, 1.44, 0.03, 0.035, 0.036, 0.55, 0xb7bec8)
+            part(x + 0.2, 1.44, 0.27, 0.17, 0.036, 0.056, cream)
+            solid(x, 1.45, 1.08, 0.77)
+          } else if (brand === 7) {
+            part(x, 1.82, 0, 0.08, 1.25, 0.08, wood)
+            part(x, 1.92, 0, 1.13, 0.91, 0.13, brass)
+            part(x, 1.92, -a * 0.07, 1.06, 0.85, 0.02, cream)
+            part(x, 1.92, -a * 0.086, 0.9, 0.68, 0.018, [0x424b51, 0x627578, paint][(j + 3) % 3])
+            part(x + 0.13, 1.97, -a * 0.1, 0.33, 0.38, 0.015, 0xd89350)
+            part(x - 0.25, 1.78, -a * 0.12, 0.28, 0.27, 0.015, 0xbf6347)
+            solid(x, 2.45, 1.13, 0.2)
+          } else {
+            part(x, 1.24, 0, 0.83, 0.08, 0.61, iron)
+            part(x, 1.54, a * 0.27, 0.83, 0.53, 0.05, iron)
+            box(x, 1.54, d + a * 0.23, 0.77, 0.47, 0.02, 0x70bfea, false, light)
+            for (let k = -1; k <= 1; k++)
+              part(x, 1.284, k * 0.066, 0.62, 0.012, 0.051, 0x7f8488)
+            solid(x, 1.81, 0.83, 0.61)
+          }
         }
       }
       box(18.5, 0.025, 0, 19, 0.05, 15.8, 0xffffff, false, oak)
@@ -487,7 +742,7 @@ function addShops() {
     color = new T.Color()
   for (const [material, list] of groups) {
     const mesh = new T.InstancedMesh(
-      list[0][5] === 0 ? board : cube,
+      details.get(material) ?? (list[0][5] === 0 ? board : cube),
       material,
       list.length,
     )
@@ -507,6 +762,7 @@ function addShops() {
       mesh.setMatrixAt(id, transform.matrix)
       mesh.setColorAt(id, color.set(col))
     })
+    if (details.has(material)) mesh.userData.maxDistance = 70
     mesh.castShadow = material === plain
     mesh.receiveShadow = true
     world.add(mesh)

@@ -1,6 +1,6 @@
 if (!window.THREE)
   document.querySelector('#result').textContent =
-    'Could not load Three.js. Check your connection and reload.'
+    'Could not load Three.js. Restore the vendor folder and reload.'
 const T = THREE,
   V = T.Vector3,
   world = new T.Scene(),
@@ -46,13 +46,13 @@ function wall(x, y, z, w, h, d) {
   const a = [x - w / 2, x + w / 2, y - h / 2, y + h / 2, z - d / 2, z + d / 2]
   if (w > 3 && d > 3) footprints.push(a)
   for (
-    let i = Math.floor((a[0] - 0.3) / 32);
-    i <= Math.floor((a[1] + 0.3) / 32);
+    let i = Math.floor((a[0] - 0.39) / 32);
+    i <= Math.floor((a[1] + 0.39) / 32);
     i++
   )
     for (
-      let j = Math.floor((a[4] - 0.3) / 32);
-      j <= Math.floor((a[5] + 0.3) / 32);
+      let j = Math.floor((a[4] - 0.39) / 32);
+      j <= Math.floor((a[5] + 0.39) / 32);
       j++
     ) {
       const id = i * 1000 + j
@@ -85,6 +85,7 @@ addEmbankment()
 addPalace()
 addSquare()
 addTowerBridge()
+addDistricts()
 const updateDrone = addDrone()
 const districtLife = buildNeighbourhoods()
 const updatePeople = addPeople()
@@ -102,8 +103,8 @@ atlas.width = atlas.height = 2400
   g.fillStyle = '#556d80'
   for (const [x, X, y, Y, z, Z] of footprints) g.fillRect(x, z, X - x, Z - z)
   g.fillStyle = '#93acb5'
-  g.fillRect(-12, -540, 24, 280)
-  g.fillRect(1178, -540, 24, 280)
+  for (const x of bridges) g.fillRect(x - 11, -540, 22, 280)
+  g.fillRect(millenniumX - 3, -540, 6, 280)
   for (let z = -192; z <= 192; z += 16)
     for (const x of [-28, 9]) {
       g.fillStyle = '#657990'
@@ -115,7 +116,6 @@ atlas.width = atlas.height = 2400
 // Ultra and 4K favour texture clarity and higher shadow resolution.
 const sunlight = world.children.find((o) => o.isDirectionalLight)
 const setNight = addNightLights()
-setNight(true)
 function toggleNight() {
   setNight(!night.value)
   dirty = true
@@ -123,8 +123,16 @@ function toggleNight() {
 el('light').onclick = toggleNight
 const sunOffset = sunlight.position.clone()
 world.add(sunlight.target)
+const weather = createWeather()
+const sound = createAudio()
+let crowdInfo = null
+el('weather').onchange = (e) => { weather.setWeather(e.target.value); dirty = true }
+el('hour').oninput = (e) => { weather.setHour(+e.target.value); dirty = true }
+el('mode').value = settings.flight
+el('mode').onchange = (e) => { settings.flight = e.target.value; saveSettings() }
 function setQuality() {
   const high = Number(qualityBox.value) >= 2
+  settings.reflections = high ? 2 : Number(qualityBox.value) < 1 ? 0 : 1
   const size = Math.min(
     renderer.capabilities.maxTextureSize,
     high ? 4096 : Number(qualityBox.value) === 0.65 ? 1024 : 2048,
@@ -179,6 +187,7 @@ let yaw = 0,
   fps = 0,
   lastFps = 0
 function respawn() {
+  resetFlight()
   p.copy(race && idx ? route[idx - 1].p : new V(0, 2, 69))
   v.setScalar(0)
   pitch = 0
@@ -197,6 +206,7 @@ function start(mode) {
   resume()
 }
 function resume() {
+  sound.start()
   last = performance.now()
   lastFps = last
   frames = 0
@@ -205,6 +215,9 @@ function resume() {
   keys.clear()
 }
 function pause() {
+  if (document.pointerLockElement) document.exitPointerLock()
+  sound.pause()
+  el('hour').value = weather.hour
   running = false
   dirty = true
   keys.clear()
@@ -216,19 +229,20 @@ function pause() {
 }
 el('go').onclick = () => (started ? resume() : start(true))
 el('free').onclick = () => start(started && !race)
-const sites = {
-  1: [66, 70, -369, -159, 31, -220],
-  2: [1010, 56, -406, 1190, 24, -400],
-  4: [54, 48, -422, 130, 64, -575],
-  3: [-91, 53, -85, -230, 20, -100],
-}
 function visit(id) {
   start(false)
   if (id == 4) setNight(true)
-  const [x, y, z, tx, ty, tz] = sites[id]
-  p.set(x, y, z)
-  yaw = Math.atan2(tx - x, z - tz)
-  pitch = Math.atan2(ty - y, Math.hypot(tx - x, tz - z))
+  const site = locations[id]
+  p.set(site.x, site.y, site.z)
+  yaw = site.yaw
+  pitch = site.pitch
+  resetFlight()
+}
+for (const site of locations.slice(5)) {
+  const button = document.createElement('button')
+  button.dataset.site = site.id
+  button.textContent = site.name
+  el('places').append(button)
 }
 document
   .querySelectorAll('[data-site]')
@@ -248,7 +262,8 @@ onkeydown = (e) => {
     pitch = 0
     e.preventDefault()
   }
-  if (!race && sites[e.key] && !e.repeat) visit(e.key)
+  if (e.code === 'KeyV' && !e.repeat) settings.firstPerson = !settings.firstPerson
+  if (!race && /^[0-9]$/.test(e.key) && !e.repeat) visit(e.key)
   keys.add(e.code)
   if (e.code === 'KeyR') respawn()
   if (!race && e.code === 'KeyF') {
@@ -256,14 +271,23 @@ onkeydown = (e) => {
     v.setScalar(0)
     pitch = -0.58
     yaw = 0.48
+    resetFlight()
   }
 }
 onkeyup = (e) => keys.delete(e.code)
 onmousemove = (e) => {
-  if (running && e.buttons === 1) {
-    yaw += e.movementX * 0.004
-    pitch = T.MathUtils.clamp(pitch - e.movementY * 0.004, -1.4, 1.4)
-  }
+  if (running && (e.buttons === 1 || document.pointerLockElement))
+    aim(e.movementX, e.movementY)
+}
+renderer.domElement.onwheel = (e) => {
+  if (running) zoomCamera(e.deltaY)
+}
+renderer.domElement.onclick = () => {
+  if (running && !document.pointerLockElement)
+    renderer.domElement.requestPointerLock?.()?.catch(() => {})
+}
+document.onpointerlockchange = () => {
+  if (running && !document.pointerLockElement) pause()
 }
 const key = (k) => Number(keys.has(k))
 function blocked({ x, y, z }) {
@@ -272,43 +296,19 @@ function blocked({ x, y, z }) {
   for (const a of cells.get(Math.floor(x / 32) * 1000 + Math.floor(z / 32)) ||
     [])
     if (
-      x > a[0] - 0.28 &&
-      x < a[1] + 0.28 &&
+      x > a[0] - 0.38 &&
+      x < a[1] + 0.38 &&
       y > a[2] - 0.28 &&
       y < a[3] + 0.28 &&
-      z > a[4] - 0.28 &&
-      z < a[5] + 0.28
+      z > a[4] - 0.38 &&
+      z < a[5] + 0.38
     )
       return true
   return false
 }
-const flightVector = new V()
 function step(dt) {
   time += dt
-  yaw += (key('ArrowRight') - key('ArrowLeft')) * dt * 1.95
-  const c = Math.cos(yaw),
-    s = Math.sin(yaw),
-    f = key('KeyW') - key('KeyS'),
-    r = key('KeyD') - key('KeyA')
-  const desired = flightVector
-    .set(
-      c * r + s * f * Math.cos(pitch),
-      key('ArrowUp') - key('ArrowDown') + f * Math.sin(pitch),
-      s * r - c * f * Math.cos(pitch),
-    )
-    .normalize()
-    .multiplyScalar(
-      key('ShiftLeft') || key('ShiftRight') ? (race ? 25 : 55) : 8,
-    )
-  v.lerp(desired, 1 - Math.exp(-9 * dt))
-  for (const axis of ['x', 'y', 'z']) {
-    const old = p[axis]
-    p[axis] += v[axis] * dt
-    if (blocked(p)) {
-      p[axis] = old
-      v[axis] = 0
-    }
-  }
+  fly(dt)
   if (race && p.distanceTo(route[idx].p) < 1.32 && ++idx === route.length) {
     started = false
     pause()
@@ -371,59 +371,15 @@ function radar(target) {
   g.fillStyle = 'white'
   g.fillText('N', 201, 31)
 }
-// Sweep from the drone towards the desired camera position in small steps.
-// Contract immediately at a wall and ease back out once the view clears.
-let zoom = 2.1,
-  arm = zoom,
-  previous = 0
-renderer.domElement.onwheel = (e) => {
-  if (running)
-    zoom = T.MathUtils.clamp(zoom * Math.exp(e.deltaY * 0.001), 1.05, 5)
-}
-const probe = new V(),
-  back = new V()
-function chase() {
-  const now = performance.now(),
-    dt = Math.min(0.1, (now - previous) / 1000)
-  previous = now
-  const tilt = T.MathUtils.clamp(pitch - 0.16, -1.56, 1.36)
-  back.set(
-    -Math.sin(yaw) * Math.cos(tilt),
-    -Math.sin(tilt),
-    Math.cos(yaw) * Math.cos(tilt),
-  )
-  let limit = zoom
-  for (let d = 0.06; d <= zoom + 0.06; d += 0.06) {
-    probe.copy(p).addScaledVector(back, d)
-    if (blocked(probe)) {
-      limit = Math.max(0.04, d - 0.07)
-      break
-    }
-  }
-  arm = Math.min(limit, arm + (limit - arm) * (1 - Math.exp(-8 * dt)))
-  cam.position.copy(p).addScaledVector(back, arm)
-  cam.rotation.set(pitch, -yaw, 0, 'YXZ')
-  updateDrone(time, p, v, yaw)
-  updateDrone.mesh.rotation.x += pitch * 0.45
-  updateDrone.mesh.visible = arm > 0.38
-  if (
-    Math.hypot(
-      p.x - sunlight.target.position.x,
-      p.z - sunlight.target.position.z,
-    ) > 65
-  ) {
-    sunlight.target.position.set(p.x, 0, p.z)
-    sunlight.position.copy(sunOffset).add(sunlight.target.position)
-    renderer.shadowMap.needsUpdate = true
-  }
-}
-function draw() {
+function draw(dt = 0) {
+  weather.update(dt, time, p)
   cam.position.copy(p)
   updateSky?.(time, p)
   updateRiver?.(time, p)
-  updatePeople?.(time, p)
+  crowdInfo = updatePeople(time, p)
   updateTraffic(time, p)
   chase()
+  if (running) sound.update(dt)
   const target = route[idx].p
   ring.visible = race && running
   ring.position.copy(target)
@@ -454,7 +410,7 @@ function draw() {
     fps +
     ' FPS'
   radar(target)
-  visibility.refresh(renderer.shadowMap.needsUpdate)
+  prepareFrame(renderer, visibility)
   renderer.render(world, cam)
 }
 let last = performance.now(),
@@ -468,13 +424,14 @@ function loop(now) {
     lastFps = now
   }
   if (running) frames++
+  const elapsed = dt
   while (running && dt > 0) {
     let tick = Math.min(dt, 1 / 120)
     step(tick)
     dt -= tick
   }
   if (running || dirty) {
-    draw()
+    draw(running ? elapsed : 0)
     dirty = false
   }
   requestAnimationFrame(loop)

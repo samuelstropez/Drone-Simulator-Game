@@ -5,7 +5,9 @@
   "description": "London drone flight and time trials with Three.js",
   "scripts": {
     "start": "python -m http.server 3000 --bind 0.0.0.0",
-    "test": "node tests/visibility.cjs && python tests/smoke.py",
-    "benchmark": "python tests/benchmark.py"
+    "test": "npm run test:logic && npm run test:browser",
+    "benchmark": "python tests/benchmark.py",
+    "test:logic": "node tests/visibility.cjs && node tests/districts.cjs && node tests/flight.cjs && node tests/weather.cjs && node tests/traffic.cjs",
+    "test:browser": "python tests/audio.py && python tests/shops.py && python tests/pedestrian.py && python tests/smoke.py"
   }
 }

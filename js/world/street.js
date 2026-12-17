@@ -112,11 +112,6 @@ function addStreet() {
     for (let x = -4; x <= 4; x++) box(x, 0.017, z, 0.5, 0.01, 3.2, white)
     for (const s of [-1, 1]) {
       box(0, 0.018, z + 3 * s, 9, 0.01, 0.18, white)
-      const x = s * 5.15
-      rod(x, 1.4, z - 2.5, 0.056, 2.8, black)
-      for (let k = 0; k < 3; k++)
-        rod(x, 0.7 + k * 0.65, z - 2.5, 0.058, 0.3, white)
-      leaves.push([x, 2.86, z - 2.5, 0.17, 0.17, 0.17, 0xffaf17, 0, 0, 0])
     }
   }
   for (const s of [-1, 1]) {
@@ -258,7 +253,7 @@ function addStreet() {
 
 // Tiled promenades on both banks, with openings at the bridge approaches.
 function addEmbankment() {
-  const crossing = [-1850, -1100, -510, 0, 550, 1190, 1980]
+  const crossing = [-1850, -1100, -510, 0, 550, millenniumX, 1190, 1980]
   const cubes = [],
     leaves = []
   let seed = 1975

@@ -1,3 +1,6 @@
+// These uniforms are initialised with the sky and shared by the weather,
+// facade, water and particle shaders so their responses stay in sync.
+let atmosphere
 // A camera-centred sky dome. Bake the noise once so the cloud cost stays
 // bounded at high display resolutions, even when looking straight up.
 function addSky() {
@@ -62,15 +65,37 @@ function addSky() {
   clouds.magFilter = T.LinearFilter
   clouds.needsUpdate = true
 
-  const uniforms = {
-    night,
+  atmosphere = {
+    hour: 17.5,
+    revision: 0,
+    cover: { value: 0.4 },
+    darkness: { value: 0 },
+    rain: { value: 0 },
+    wind: { value: new T.Vector3() },
+    driftRain: { value: new T.Vector3() },
+    warmth: { value: 0 },
+    flash: { value: 0 },
+    solar: { value: 1 },
+    seconds: { value: 0 },
+    hazeDensity: { value: world.fog.density },
     sunDirection: { value: direction },
     drift: { value: 0 },
     cloudField: { value: clouds },
     horizon: { value: world.fog.color },
   }
   const material = new T.ShaderMaterial({
-    uniforms,
+    uniforms: {
+      cover: atmosphere.cover,
+      darkness: atmosphere.darkness,
+      sunDirection: atmosphere.sunDirection,
+      drift: atmosphere.drift,
+      cloudField: atmosphere.cloudField,
+      horizon: atmosphere.horizon,
+      flash: atmosphere.flash,
+      solar: atmosphere.solar,
+      warmth: atmosphere.warmth,
+      hazeDensity: atmosphere.hazeDensity,
+    },
     side: T.BackSide,
     depthWrite: false,
     vertexShader: `
@@ -83,7 +108,7 @@ function addSky() {
       varying vec3 ray;
       uniform vec3 sunDirection,horizon;
       uniform sampler2D cloudField;
-      uniform float drift,night;
+      uniform float drift,darkness,warmth,cover,flash,solar,hazeDensity;
       float cloud(vec2 uv){
         float broad=texture2D(cloudField,uv).r;
         float detail=texture2D(cloudField,uv*3.72+vec2(.1,drift)).r;
@@ -93,32 +118,43 @@ function addSky() {
         vec3 d=normalize(ray);
         float h=max(d.y,0.);
         float mu=clamp(dot(d,sunDirection),0.,1.);
-        vec2 uv=d.xz*vec2(.163,.22)/(h+.046)+vec2(drift,.64);
+        // Perspective cloud sheet. Sample a second height and a point along
+        // the light direction to suggest thickness without a ray march.
+        vec2 uv=d.xz*vec2(.163,.22)/(h+.046)+vec2(drift,.64+drift*.43);
         float body=cloud(uv);
-        float cover=smoothstep(.51,.655,body);
-        float relief=clamp(.54+(body-cloud(uv+sunDirection.xz*.015))*4.7,0.,1.);
-        vec3 radiance;
-        if(night>.5){
-          // Low cloud picks up reflected sodium light from the city below.
-          vec3 sky=mix(vec3(.033,.048,.102),vec3(.002,.005,.021),smoothstep(.0,.68,h));
-          vec3 underlit=mix(vec3(.106,.067,.081),vec3(.014,.018,.039),smoothstep(.0,.85,h));
-          float halo=1./(1.+(1.-mu)*165.);
-          float lunarDisc=smoothstep(.999926,.999966,mu);
-          vec3 moon=vec3(.72,.82,1.);
-          radiance=mix(sky,underlit*(.53+relief*.9),cover*.83);
-          radiance+=moon*(.11*halo+.43*halo*halo+1.7*lunarDisc)*(1.-cover*.88);
-          radiance+=vec3(.053,.019,.006)*exp(-h*8.)*(.62+.38*d.x);
-        }else{
+        float edge=.65-.32*cover;
+        float opacity=smoothstep(edge-.064,edge+.1,body);
+        float storm=smoothstep(.51,.98,cover);
+        float relief=clamp(.54+(body-cloud(uv+sunDirection.xz*.016))*5.4,0.,1.);
+        float rim=(1.-opacity)*opacity*4.;
+        float halo=1./(1.+(1.-mu)*11.);
+        vec3 glow=mix(vec3(1.,.8,.58),vec3(1.,.34,.105),warmth);
         vec3 daylight=mix(vec3(.34,.58,.84),vec3(.059,.226,.51),pow(h,.56));
-        vec3 light=vec3(1.,.775,.52);
-        daylight+=light*(.125*pow(mu,5.)+.29*pow(mu,46.)+.43*pow(mu,380.));
-        daylight+=vec3(2.4,1.9,1.4)*smoothstep(.99992,.99998,mu);
-        vec3 cloudColor=mix(vec3(.39,.474,.594),vec3(1.,.98,.916),relief);
-        cloudColor+=light*pow(mu,9.)*(.15+.3*(1.-cover));
-        radiance=mix(daylight,cloudColor,cover*.93);
-        }
-        // The same haze as the distant buildings continues below the horizon.
-        gl_FragColor=vec4(mix(horizon,radiance,1.-exp(-h*8.8)),1.);
+        vec3 evening=mix(vec3(.99,.34,.17),vec3(.029,.09,.24),pow(h,.33));
+        daylight=mix(daylight,evening,warmth);
+        daylight*=.7+.3*solar;
+        daylight+=glow*halo*(.39+.67*warmth);
+        daylight+=glow*(.48*pow(mu,90.)+2.2*pow(mu,970.));
+        daylight+=vec3(2.6,2.,1.6)*smoothstep(.999901,.99994,mu);
+        vec3 cloudColor=mix(vec3(.33,.395,.48),vec3(1.,.974,.916),relief);
+        cloudColor*=mix(vec3(1.),vec3(.96,.55,.46),warmth);
+        cloudColor+=glow*halo*(.28+.82*rim);
+        cloudColor=mix(cloudColor,vec3(.14,.17,.225)+relief*.2,storm);
+        vec3 day=mix(daylight,cloudColor,opacity*.96);
+        day=mix(day,cloudColor,storm*.64);
+
+        // Low cloud picks up sodium light from the city below.
+        vec3 sky=mix(vec3(.033,.048,.102),vec3(.002,.005,.021),smoothstep(.0,.68,h));
+        vec3 underlit=mix(vec3(.106,.067,.081),vec3(.014,.018,.039),smoothstep(.0,.85,h));
+        float moonHalo=1./(1.+(1.-mu)*165.);
+        float lunarDisc=smoothstep(.999926,.999966,mu);
+        vec3 dark=mix(sky,underlit*(.53+relief*.9),opacity*.83);
+        dark+=vec3(.72,.82,1.)*(.11*moonHalo+.43*moonHalo*moonHalo+1.7*lunarDisc)*(1.-opacity*.93);
+        dark+=vec3(.053,.019,.006)*exp(-h*8.)*(.62+.38*d.x);
+        vec3 radiance=mix(day,dark,darkness)+vec3(.35,.42,.62)*opacity*flash;
+        // Match the edge of the sky to the fog colour seen on buildings.
+        float visibility=1.-smoothstep(.0011,.014,hazeDensity)*.93;
+        gl_FragColor=vec4(mix(horizon,radiance,(1.-exp(-h*8.8))*visibility),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -129,6 +165,5 @@ function addSky() {
   world.add(dome)
   return function updateSky(seconds, position) {
     dome.position.copy(position)
-    uniforms.drift.value = seconds * 0.00068
   }
 }

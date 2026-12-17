@@ -15,20 +15,21 @@ function addRiver() {
   const lastView = new T.Quaternion(),
     lastPoint = new T.Vector3()
   let lastTime = -1000,
-    lastNight = -1,
+    lastRevision = -1,
     lastZoom = -1
   function captureRiver(r, scene, camera) {
     if (camera === reflectedCamera || !camera.isPerspectiveCamera) return
-    const level = Number(
-      typeof qualityBox === 'undefined' ? 1 : qualityBox.value,
-    )
+    const level = settings.reflections
     const source = camera.position
     const range = Math.hypot(
       Math.max(0, Math.abs(source.z + 400) - 140),
       source.y + 6.5,
     )
+    // Street-level buildings occlude the river well before the skyline
+    // does. Fade out the second render earlier on low inland approaches.
+    const reach = T.MathUtils.lerp(112, 360, T.MathUtils.smoothstep(source.y, 5, 65))
     reflectionMix.value =
-      level < 1 ? 0 : 1 - T.MathUtils.smoothstep(range, 200, 360)
+      level < 1 ? 0 : 1 - T.MathUtils.smoothstep(range, reach * 0.56, reach)
     if (!reflectionMix.value) return
     const size = level >= 2 ? 960 : 576
     const age = clock.value - lastTime
@@ -36,14 +37,14 @@ function addRiver() {
       capture.width === size &&
       age >= 0 &&
       age < 0.115 &&
-      night.value === lastNight &&
+      atmosphere.revision === lastRevision &&
       lastZoom === camera.projectionMatrix.elements[0] &&
       lastPoint.distanceToSquared(source) < 16 &&
       lastView.angleTo(camera.quaternion) < 0.15
     )
       return
     capture.setSize(size, Math.round((size * 9) / 16))
-    lastNight = night.value
+    lastRevision = atmosphere.revision
     lastTime = clock.value
     lastZoom = camera.projectionMatrix.elements[0]
     lastPoint.copy(source)
@@ -97,14 +98,28 @@ function addRiver() {
     new T.ShaderMaterial({
       uniforms: {
         clock,
-        night,
+        night: atmosphere.darkness,
+        solar: atmosphere.solar,
+        cover: atmosphere.cover,
+        rain: atmosphere.rain,
+        clockNoise: atmosphere.cloudField,
+        horizon: atmosphere.horizon,
+        hazeDensity: atmosphere.hazeDensity,
+        sunDirection: atmosphere.sunDirection,
+        wind: atmosphere.wind,
+        warmth: atmosphere.warmth,
         reflectVP,
         reflectionMix,
         captureTex: { value: capture.texture },
       },
       vertexShader: `varying vec3 point; varying vec4 reflected; uniform mat4 reflectVP;
     void main(){point=(modelMatrix*vec4(position,1.)).xyz;reflected=reflectVP*vec4(point,1.); gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);}`,
-      fragmentShader: `uniform float clock,night,reflectionMix; uniform sampler2D captureTex; varying vec3 point; varying vec4 reflected; uniform mat4 reflectVP;
+      fragmentShader: `
+    uniform float clock,night,reflectionMix,solar,rain,cover,hazeDensity,warmth;
+    uniform sampler2D captureTex,clockNoise;
+    uniform vec3 horizon,sunDirection,wind;
+    varying vec3 point;
+    varying vec4 reflected;
     void main(){
       vec3 v=normalize(cameraPosition-point);
       vec2 p=point.xz,grad=vec2(0.);
@@ -117,24 +132,33 @@ function addRiver() {
         p+=dir*.22*sin(phase);
         k*=1.74;
       }
+      grad*=.93+.045*length(wind);
+      if(rain>.001) {
+        vec2 drops=texture2D(clockNoise,point.xz*.27+vec2(.13,-.27)*clock).rr;
+        drops.y=texture2D(clockNoise,point.zx*.63-vec2(.37,.19)*clock).r;
+        grad+=rain*.32*(drops-.5);
+      }
       vec3 n=normalize(vec3(grad.x,1.,grad.y));
       vec3 r=reflect(-v,n);
-      vec3 sky=mix(vec3(.84,.83,.79),vec3(.13,.38,.65),smoothstep(-.12,.75,r.y));
+      float shadow=1.-smoothstep(.36,1.,cover)*.96;
+      vec3 sky=mix(horizon,vec3(.13,.38,.65),smoothstep(-.12,.75,r.y)*shadow);
+      vec3 solarTint=mix(vec3(1.,.88,.69),vec3(1.,.49,.2),warmth);
+      float specular=max(0.,dot(r,sunDirection));
       float f=.075+.86*pow(1.-clamp(dot(n,v),0.,1.),3.);
       float shore=min(-point.z-260.,540.+point.z);
-      float glow=pow(max(0.,dot(r,normalize(vec3(-121.,184.,-232.)))),150.);
-      vec3 col=mix(vec3(.061,.113,.103)+.05*grad.y,sky,f)+glow*vec3(1.8,1.52,1.);
+      float glow=pow(specular,150.)*shadow*solar;
+      vec3 col=mix(vec3(.061,.113,.103)+.05*grad.y,sky,f)+glow*solarTint*1.8;
       // Choppy reflections of the two embankments and the bridge.
       vec2 bank=point.xz+grad*min(shore,50.)*2.;
       float quay=sin(floor(bank.x*.083)*73.84)*7.+14.;
       float stripe=smoothstep(.48,.5,fract(bank.x*.37));
       float reflection=(1.-smoothstep(quay*.7,quay+7.,shore+grad.x*17.))*f;
       col=mix(col,vec3(.086,.097,.098)+.045*stripe,reflection);
-      float shimmer=pow(max(0.,dot(r,normalize(vec3(-121.,184.,-232.)))),670.);
-      col+=vec3(4.,3.7,2.6)*shimmer;
+      float shimmer=pow(specular,670.)*shadow*solar;
+      col+=solarTint*4.*shimmer;
       col*=.45+.55*smoothstep(0.,8.,shore);
       col*=.48+.52*smoothstep(11.,16.,min(abs(point.x),abs(point.x-1190.)));
-      if(night>.5){
+      if(night>.001){
         vec3 dark=vec3(.004,.009,.025)+f*vec3(.026,.027,.045);
         float ripple=sin(point.z*1.8+clock*2.+point.x*.26)*sin(point.x*.91-clock*.7);
         float glint=clamp(.28+grad.y*2.8+ripple*.32,.04,1.);
@@ -145,7 +169,7 @@ function addRiver() {
         float lights=exp(-abs(point.x-130.+grad.x*80.)*.023)*exp(-abs(point.z+540.)*.012);
         dark+=vec3(.46,.038,.95)*lights*(.09+glint*glint*1.3+streak);
         dark+=vec3(.89,.43,.07)*exp(-abs(point.x+149.+grad.x*200.)*.008)*exp(-abs(point.z+260.)*.014)*(.06+glint*.47+streak);
-        col=dark;
+        col=mix(col,dark,night);
       }
       if(reflectionMix>0. && reflected.w>0.001){
         vec2 uv=.5+.5*reflected.xy/reflected.w;
@@ -161,12 +185,13 @@ function addRiver() {
         float sheen=.18+.58*pow(1.-clamp(dot(n,v),0.,1.),2.);
         vec3 river=mix(vec3(.036,.078,.067),vec3(.002,.005,.014),night);
         vec3 surface=mix(river,mirror*vec3(.88,.98,1.),sheen);
-        surface+=vec3(3.5,2.9,1.98)*(shimmer+glow*.35)*(1.-night);
+        surface+=solarTint*3.5*(shimmer+glow*.35)*(1.-night);
         surface*=.58+.42*smoothstep(0.,5.,shore);
         surface*=.47+.53*smoothstep(9.,14.,min(abs(point.x),abs(point.x-1190.)));
         col=mix(col,surface,valid*reflectionMix*mix(.92,.72,night));
       }
-      gl_FragColor=vec4(mix(col,mix(vec3(.687,.73,.745),vec3(.04,.026,.07),night),1.-exp(-.000000757*dot(cameraPosition-point,cameraPosition-point))),1.);
+      vec3 distanceFog=(cameraPosition-point)*hazeDensity;
+      gl_FragColor=vec4(mix(col,horizon,1.-exp(-dot(distanceFog,distanceFog))),1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -177,7 +202,7 @@ function addRiver() {
   water.name = 'Tidal Thames'
   water.onBeforeRender = captureRiver
   world.add(water)
-  const shapes = [[], [], []],
+  const shapes = [[], [], [], [], []],
     o = new T.Object3D(),
     up = new T.Vector3(0, 1, 0)
   function place(type, x, y, z, w, h, d, color, q) {
@@ -305,14 +330,30 @@ function addRiver() {
   }
   disc(154, '#b38d45')
   disc(148, '#fff8de')
-  g.fillStyle = '#102c47'
-  g.rotate(-Math.PI / 3)
-  g.fillRect(-8, -122, 16, 151)
-  g.rotate((2 * Math.PI) / 3)
-  g.fillRect(-5, -195, 10, 220)
-  disc(15, '#102c47')
+  // Share all four dials. Repaint only the hands once a game minute.
+  const face = document.createElement('canvas')
+  face.width = face.height = canvas.width
+  face.getContext('2d').drawImage(canvas, 0, 0)
   const tex = new T.CanvasTexture(canvas)
   tex.colorSpace = T.SRGBColorSpace
+  let lastMinute = -1
+  function syncClock() {
+    const minute = Math.floor(atmosphere.hour * 60)
+    if (minute === lastMinute) return
+    lastMinute = minute
+    g.clearRect(-256, -256, 512, 512)
+    g.drawImage(face, -256, -256)
+    g.save()
+    g.fillStyle = '#102c47'
+    g.rotate(minute * Math.PI / 360)
+    g.fillRect(-8, -122, 16, 151)
+    g.rotate(minute * Math.PI * 11 / 360)
+    g.fillRect(-5, -195, 10, 220)
+    disc(15, '#102c47')
+    g.restore()
+    tex.needsUpdate = true
+  }
+  syncClock()
   const dial = new T.MeshBasicMaterial({ map: tex })
   for (let s = 0; s < 4; s++) {
     for (let j = -5; j <= 5; j++) {
@@ -367,12 +408,102 @@ function addRiver() {
     }
   }
   rod(rim(0, 0, -12), rim(0, 0, 8), 2.8, ivory)
-  for (const d of [-24, 24])
+  wall(130, 70, -577, 5.6, 5.6, 20)
+  for (const d of [-24, 24]) {
     rod(rim(0, 0, -9), new T.Vector3(130 + d, 0, -600), 1.55, ivory)
+    // Short overlapping bounds follow the inclined support, leaving the
+    // centre of the A-frame open for free flight.
+    for (let j = 0; j < 35; j++) {
+      const fraction = (j + 0.5) / 35
+      wall(130 + d * fraction, 70 * (1 - fraction), -584 - 16 * fraction, 3.6, 2.35, 3.45)
+    }
+  }
+  // The Eye forecourt occupies the reserved South Bank parcel. Keep two
+  // walking paths clear at z=-553 and z=-562 for visitors and photographers.
+  const slate = 0x44576a, paving = 0xc0b8aa, wood = 0xa8653c
+  function solid(x, y, z, w, h, d, colour) {
+    box(x, y, z, w, h, d, colour)
+    wall(x, y, z, w, h, d)
+  }
+  box(130, 0.032, -579, 180, 0.112, 60, paving)
+  for (let x = 42; x < 221; x += 6) box(x, 0.09, -579, 0.11, 0.01, 60, 0x868689)
+  for (let z = -606; z <= -550; z += 6) box(130, 0.091, z, 180, 0.01, 0.11, 0x868689)
+  for (const z of [-556, -569]) box(130, 0.092, z, 180, 0.01, 0.46, 0x727b7f)
+
+  // Raised boarding platform with a flight of shallow steps, rails and
+  // glazed shelter. The lowest capsule passes over the platform at y=5.
+  solid(130, 1.41, -575, 30, 2.82, 9, slate)
+  solid(130, 3.04, -575, 31, 0.44, 9.6, ivory)
+  for (let j = 0; j < 14; j++)
+    solid(130, 0.15 + j * 0.11, -565.47 - j * 0.35, 13, 0.3 + j * 0.22, 0.37, paving)
+  for (const x of [116, 121, 139, 144]) {
+    solid(x, 4.92, -570.63, 0.16, 3.34, 0.16, slate)
+    solid(x, 4.92, -567.5, 0.16, 3.34, 0.16, slate)
+    box(x, 6.53, -569.0, 0.21, 0.25, 4.1, ivory)
+  }
+  for (const x of [118.5, 141.5]) {
+    solid(x, 6.68, -569.0, 7.6, 0.24, 4.85, 0x7aaabc)
+    solid(x, 3.51, -569.0, 7.6, 0.3, 4.85, ivory)
+  }
+  for (const x of [123.6, 130, 136.4]) {
+    rod(new T.Vector3(x, 1.25, -565.31), new T.Vector3(x, 4.35, -570.3), 0.054, slate)
+    for (const i of [0, 4, 8, 12])
+      box(x, 0.82 + i * 0.22, -565.47 - i * 0.35, 0.08, 1.06, 0.08, slate)
+  }
+
+  // Frame the wheel with lawns, plane trees, benches and two kiosks.
+  function tree(x, z, n) {
+    const h = 5.6 + Math.sin(n * 77) * 0.9
+    solid(x, h * 0.5, z, 0.49, h, 0.49, 0x574639)
+    for (let k = 0; k < 5; k++) {
+      const a = k * 1.257 + n
+      const r = 2.27 + Math.cos(n + k * 11) * 0.46
+      place(3, x + Math.cos(a) * 1.53, h + Math.sin(a * 2) + 1.6,
+        z + Math.sin(a) * 1.53, r, r * 1.31, r,
+        [0x627b3d, 0x466433, 0x678341, 0x84964b, 0x537a43][k])
+    }
+  }
+  for (const side of [-1, 1]) {
+    const lawn = 130 + side * 52
+    const cafe = 130 + side * 63
+    box(lawn, 0.16, -574, 64, 0.14, 20, 0x618441)
+    for (let j = -3; j <= 3; j++)
+      box(lawn + j * 9, 0.23, -574, 4.4, 0.012, 20, 0x688944)
+    for (const z of [-565, -581])
+      for (let j = -2; j <= 2; j++) tree(lawn + j * 12, z, j + z)
+    for (const z of [-558, -589]) {
+      for (let j = -2; j <= 2; j++) {
+        const x = lawn + j * 13
+        solid(x, 0.56, z, 3.1, 0.14, 0.58, wood)
+        box(x, 0.94, z - 0.28, 3.1, 0.47, 0.09, wood)
+        for (const dx of [-1.18, 1.18]) box(x + dx, 0.36, z, 0.12, 0.53, 0.54, slate)
+      }
+    }
+    const accent = side > 0 ? 0x2f786d : 0xaa3830
+    solid(cafe, 2.48, -602, 23, 4.96, 11, 0x364957)
+    solid(cafe, 5.26, -602, 25, 0.6, 12.5, ivory)
+    solid(cafe, 3.6, -595, 23.5, 0.2, 3, accent)
+    for (let j = -5; j <= 5; j++) {
+      box(cafe + j * 2.05, 1.95, -596.4, 1.87, 2.88, 0.16, 0x8facb7)
+      box(cafe + j * 2.05, 3.41, -593.54, 1.04, 0.43, 0.23, ivory)
+    }
+    for (const j of [-2, -1, 0, 1, 2]) {
+      const x = 130 + side * (37 + j * 4.8)
+      const z = -599 + Math.cos(j * 7) * 1.6
+      place(4, x, 3.04, z, 2.02, 0.84, 2.02, j % 2 ? accent : ivory)
+      wall(x, 2.88, z, 3.5, 0.62, 3.5)
+      solid(x, 1.39, z, 0.093, 2.78, 0.093, wood)
+      place(1, x, 0.93, z, 0.86, 0.12, 0.86, ivory)
+      wall(x, 0.93, z, 1.64, 0.12, 1.64)
+      for (const dz of [-1.1, 1.1]) solid(x, 0.35, z + dz, 0.7, 0.64, 0.58, wood)
+    }
+  }
   const geometries = [
     new T.BoxGeometry(),
     new T.CylinderGeometry(1, 1, 1, 8),
     new T.SphereGeometry(1, 16, 10),
+    new T.IcosahedronGeometry(1, 0),
+    new T.ConeGeometry(1, 1, 10),
   ]
   shapes.forEach((list, k) => {
     const batch = new T.InstancedMesh(
@@ -474,12 +605,22 @@ function addRiver() {
       ferries.push({ boat, sign, start: j * 740 + (lane ? 245 : -145) })
     }
   }
-  return (t) => {
+  function updateRiver(t, position) {
     clock.value = t
+    syncClock()
+    let nearest = Infinity
     for (const { boat, sign, start } of ferries) {
       const u = start + sign * t * (sign > 0 ? 6.5 : 7.2)
       boat.position.x = ((((u + 2590) % 5180) + 5180) % 5180) - 2590
-      boat.position.y = -6.5 + 0.045 * Math.sin(t * 1.79 + start)
+      boat.position.y = -6.5 + (0.045 + atmosphere.rain.value * 0.07) *
+        Math.sin(t * 1.79 + start)
+      const distance = boat.position.distanceToSquared(position)
+      if (distance < nearest) {
+        nearest = distance
+        updateRiver.nearest.copy(boat.position)
+      }
     }
   }
+  updateRiver.nearest = new T.Vector3()
+  return updateRiver
 }

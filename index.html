@@ -26,6 +26,18 @@
     <option value="2">Ultra</option>
     <option value="4">4K target</option></select
   ><button id="light">N · Daylight</button>
+  <p>
+    <select id="mode" aria-label="Flight mode"><option value="arcade">Arcade</option><option value="simulation">Simulation</option></select>
+    <select id="weather" aria-label="Weather">
+      <option value="clouds">Partly cloudy</option><option value="clear">Clear</option>
+      <option value="rain">Rain</option><option value="downpour">Heavy rain</option>
+      <option value="storm">Thunderstorm</option><option value="mist">Mist</option>
+      <option value="fog">Fog</option><option value="wind">Windy</option>
+      <option value="overcast">Overcast</option>
+    </select>
+    <input id="hour" aria-label="Time" type="range" min="0" max="23.9" step="0.1" value="17.5">
+    <br>V for first person · Click to capture the mouse
+  </p>
   <div id="places">
     <button data-site="1">1 · Westminster</button
     ><button data-site="2">2 · Tower Bridge</button
@@ -45,4 +57,10 @@
 <script src="js/engine/lighting.js"></script>
 <script src="js/ai/traffic.js"></script>
 <script src="visibility.js"></script>
+<script src="js/config.js"></script>
+<script src="js/world/districts.js"></script>
+<script src="js/world/locations.js"></script>
+<script src="js/engine/weather.js"></script>
+<script src="js/engine/audio.js"></script>
+<script src="js/drone/flight.js"></script>
 <script src="game.js"></script>
