@@ -35,8 +35,7 @@ function addCity() {
           pane.addColorStop(1, '#13233752')
           g.fillStyle = pane
           g.fillRect(x + 3, y + 4, 59, 96)
-          for (let k = 0; k < 4; k++)
-            rect(x + 4, y + 107 + 4 * k, 56, 1, '#203748')
+          for (let k = 0; k < 4; k++) rect(x + 4, y + 107 + 4 * k, 56, 1, '#203748')
           if (random() < 0.24) rect(x + 3, y + 4, 59, 94, '#cbdce238')
           if (random() < 0.18) rect(x + 7, y + 16, 47, 2, '#ffe7b2')
         } else {
@@ -51,8 +50,7 @@ function addCity() {
           rect(x + 32, y + 69, 63, 4, '#c5bfae')
           rect(x + 23, y + 111, 82, 6, '#e4d9c4')
           rect(x + 23, y + 117, 82, 4, '#514739')
-          for (let k = 0; k < 9; k++)
-            rect(x + 30 + 8 * k, y + 15, 7, 7, '#a78972')
+          for (let k = 0; k < 9; k++) rect(x + 30 + 8 * k, y + 15, 7, 7, '#a78972')
           rect(x + 59, y + 11, 12, 13, '#d2bca0')
           rect(x + 29, y + 115, 70, 2, '#ead3b7')
         }
@@ -92,9 +90,7 @@ function addCity() {
     batches[kind].push([x, y, z, w, h, d, color])
     if (solid) wall(x, y, z, w, h, d)
   }
-  const masonry = [
-    0xe1ab93, 0xc5ac9e, 0xdac5a8, 0xfff9ed, 0xf3d3bb, 0xbaa49c, 0xfdecd6,
-  ]
+  const masonry = [0xe1ab93, 0xc5ac9e, 0xdac5a8, 0xfff9ed, 0xf3d3bb, 0xbaa49c, 0xfdecd6]
   const steel = [0xb0ddf7, 0xf2ffff, 0xb9cedd, 0xc2f1ee]
   const choose = (colors) => colors[Math.floor(random() * colors.length)]
   const clusters = [
@@ -110,21 +106,14 @@ function addCity() {
     }
     const height =
       Math.round(
-        (11 +
-          random() * 15 +
-          random() ** 9 * 29 +
-          peak * (0.23 + random() * 0.85)) /
-          3.6,
+        (11 + random() * 15 + random() ** 9 * 29 + peak * (0.23 + random() * 0.85)) / 3.6,
       ) * 3.6
     const glass = height > 44 || random() < 0.13
     const tint = choose(glass ? steel : masonry)
     const steps = height > 85 ? 1 + Math.floor(random() * 4) : 1
     let base = 0
     for (let i = 0; i < steps; i++) {
-      const level =
-        i === steps - 1
-          ? height
-          : Math.round((height * (i + 1)) / (steps * 3.6)) * 3.6
+      const level = i === steps - 1 ? height : Math.round((height * (i + 1)) / (steps * 3.6)) * 3.6
       block(glass ? 1 : 0, x, (base + level) / 2, z, w, level - base, d, tint)
       base = level
       if (i < steps - 1) {
@@ -143,9 +132,52 @@ function addCity() {
       d * 0.41,
       choose([0x82796d, 0x66686a, 0x919590, 0x9e9688]),
     )
+    // Keep the central roofscape varied without consuming more random
+    // numbers, which would move every subsequent parcel and its traffic.
+    if (Math.abs(x) < 760 && Math.abs(z + 220) < 570 && w > 14 && d > 15) {
+      const style = Math.abs(Math.floor(x + z)) % 3
+      if (style === 0 && !glass) {
+        for (const side of [-1, 1]) {
+          const u = x + side * w * 0.37
+          block(2, u, height + 0.89, z + d * 0.33, 1.7, 1.96, 0.86, 0x906452)
+          block(2, u, height + 1.94, z + d * 0.33, 1.99, 0.2, 1.02, 0xcab395, false)
+        }
+        block(2, x, height - 0.13, z, w + 0.39, 0.47, d + 0.39, 0xc9bfa8, false)
+      } else if (style === 1) {
+        for (const side of [-1, 1]) {
+          const v = z + side * d * 0.32
+          block(2, x, height + 0.42, v, w * 0.38, 0.83, 1.28, 0x858889)
+          block(2, x, height + 0.85, v, w * 0.33, 0.08, 0.99, 0x444a50, false)
+        }
+      } else if (glass) {
+        block(2, x, height + 0.19, z + d * 0.36, w * 0.62, 0.4, d * 0.19, 0x576e48)
+      }
+    }
     if (height > 120) {
       block(2, x, height + roof + 7, z, 0.5, 14, 0.5, 0x969690)
       block(2, x, height + roof + 14, z, 1, 1, 1, 0xee513c, false)
+    }
+  }
+  function fillLot(x, z, w, depth) {
+    const split = w * (0.38 + random() * 0.24)
+    const cut = depth * (0.4 + random() * 0.2)
+    block(2, x + w / 2, 0.04, z + depth / 2, w + 5, 0.08, depth + 5, 0x8e8e89, false)
+    const park = random() < 0.045
+    neighbourhoods.push({ x, z, w, d: depth, park })
+    if (park) {
+      block(2, x + w / 2, 0.11, z + depth / 2, w, 0.09, depth, 0x547143, false)
+    } else {
+      for (let [left, span] of [
+        [x, split],
+        [x + split, w - split],
+      ]) {
+        const width = span - 1 - random() * 5
+        if (random() < 0.18) parcel(left + span / 2, z + depth / 2, width, depth - 6)
+        else {
+          parcel(left + span / 2, z + cut / 2, width, cut - 4)
+          parcel(left + span / 2, z + (depth + cut) / 2, width, depth - cut - 4)
+        }
+      }
     }
   }
   // Unequal block widths, courts and terraces between the main roads.
@@ -153,9 +185,9 @@ function addCity() {
     [-2400, -540],
     [-260, 2400],
   ]) {
-    for (let z = start + 9; z < end - 35;) {
+    for (let z = start + 9; z < end - 35; ) {
       let depth = Math.min(59 + random() * 43, end - z - 9)
-      for (let x = -2390; x < 2365;) {
+      for (let x = -2390; x < 2365; ) {
         let w = Math.min(52 + random() * 62, 2390 - x)
         if (x < 224 && x + w > 36 && z < -540 && z + depth > -610) {
           x = 225
@@ -169,56 +201,11 @@ function addCity() {
           x = 347
           continue
         }
-        if (x < 110 && x + w > (z < -27 ? -349 : -110) && z < 260) {
+        if (x < 110 && x + w > (z < -27 ? -349 : -110) && z < 260 && z >= -260) {
           x = 117
           continue
         }
-        const split = w * (0.38 + random() * 0.24)
-        const cut = depth * (0.4 + random() * 0.2)
-        block(
-          2,
-          x + w / 2,
-          0.04,
-          z + depth / 2,
-          w + 5,
-          0.08,
-          depth + 5,
-          0x8e8e89,
-          false,
-        )
-        const park = random() < 0.045
-        neighbourhoods.push({ x, z, w, d: depth, park })
-        if (park) {
-          block(
-            2,
-            x + w / 2,
-            0.11,
-            z + depth / 2,
-            w,
-            0.09,
-            depth,
-            0x547143,
-            false,
-          )
-        } else {
-          for (let [left, span] of [
-            [x, split],
-            [x + split, w - split],
-          ]) {
-            const width = span - 1 - random() * 5
-            if (random() < 0.18)
-              parcel(left + span / 2, z + depth / 2, width, depth - 6)
-            else {
-              parcel(left + span / 2, z + cut / 2, width, cut - 4)
-              parcel(
-                left + span / 2,
-                z + (depth + cut) / 2,
-                width,
-                depth - cut - 4,
-              )
-            }
-          }
-        }
+        for (const lot of cityLots(x, z, w, depth)) fillLot(...lot)
         x += w + 13 + random() * 10
       }
       const gap = 14 + random() * 12
@@ -235,8 +222,7 @@ function addCity() {
     }
   for (const x of [-1850, -1100, -510, 550, 1980]) {
     block(2, x, -0.6, -400, 21, 1.2, 280, 0x616569)
-    for (const a of [-10, 10])
-      block(2, x + a, 0.55, -400, 0.44, 1.1, 280, 0xb7bcbf)
+    for (const a of [-10, 10]) block(2, x + a, 0.55, -400, 0.44, 1.1, 280, 0xb7bcbf)
   }
   // Sculpted glass towers. The faceted skins share one draw call.
   const vertices = [],
@@ -265,27 +251,13 @@ function addCity() {
           [1, 0],
         ]) {
           const t = b ? hi : lo,
-            angle =
-              ((i + a) * Math.PI * 2) / segments + (style === 1 ? t * 1.6 : 0.2)
+            angle = ((i + a) * Math.PI * 2) / segments + (style === 1 ? t * 1.6 : 0.2)
           const rad = radius * radiusAt(t)
-          const rise =
-            style === 0 && t > 0.82 ? Math.max(0, t - 0.82) * (i % 3) * 0.16 : 0
-          vertices.push(
-            x + Math.cos(angle) * rad,
-            (t - rise) * height,
-            z + Math.sin(angle) * rad,
-          )
+          const rise = style === 0 && t > 0.82 ? Math.max(0, t - 0.82) * (i % 3) * 0.16 : 0
+          vertices.push(x + Math.cos(angle) * rad, (t - rise) * height, z + Math.sin(angle) * rad)
           const tint =
-            style === 1 && (i + Math.floor(level / 5)) % 6 < 2
-              ? 0.54
-              : i % 2
-                ? 0.91
-                : 1.06
-          colors.push(
-            light * tint * 0.81,
-            light * tint * 1.15,
-            light * tint * 1.42,
-          )
+            style === 1 && (i + Math.floor(level / 5)) % 6 < 2 ? 0.54 : i % 2 ? 0.91 : 1.06
+          colors.push(light * tint * 0.81, light * tint * 1.15, light * tint * 1.42)
           uv.push((i + a) * (style === 0 ? 1.75 : 0.5), (level + b) / 4)
         }
         indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
@@ -314,6 +286,35 @@ function addCity() {
   world.add(landmark)
   for (const x of [53, 92]) parcel(x, -228, 32, 38)
   for (const x of [-75, -38]) parcel(x, -584, 30, 48)
+  // A cheap peripheral skyline fills the terrain between the last city lots
+  // and the horizon. These facades lie outside the 2.3 km flight limit, so
+  // they need neither collision cells nor pedestrian simulation.
+  for (let i = 0; i < 7; i++) {
+    const radius = 2440 + i * 83
+    for (let u = -radius + 42; u < radius; u += 84) {
+      for (const s of [-1, 1]) {
+        for (const [x, z] of [
+          [s * radius, u],
+          [u, s * radius],
+        ]) {
+          if (z > -584 && z < -216) continue
+          const height = Math.round(4 + 7 * random() + 15 * random() ** 8) * 3.6
+          const glass = height > 40
+          block(
+            glass ? 1 : 0,
+            x,
+            height / 2,
+            z,
+            46 + 28 * random(),
+            height,
+            44 + 27 * random(),
+            choose(glass ? steel : masonry),
+            false,
+          )
+        }
+      }
+    }
+  }
   const cube = new T.BoxGeometry(),
     matrix = new T.Matrix4(),
     color = new T.Color()
@@ -325,9 +326,7 @@ function addCity() {
     })
     mesh.receiveShadow = true
     mesh.castShadow = type !== 2
-    mesh.name = ['Masonry terraces', 'Office towers', 'Rooftops and pavements'][
-      type
-    ]
+    mesh.name = ['Masonry terraces', 'Office towers', 'Rooftops and pavements'][type]
     world.add(mesh)
   })
 }

@@ -192,3 +192,14 @@ function prepareVisibility(scene, camera, sun) {
   }
   return { refresh, counters, setDistance }
 }
+
+// r160 uploads visible instances before it advances its frame ID. Shadow
+// casters uploaded afterwards share a cache key with the next camera pass.
+// Reserve a fresh ID after a shadow update so changed instance counts cannot
+// be drawn with the previous frame's transforms. Keep game FPS independent.
+function prepareFrame(renderer, visibility) {
+  if (visibility.refreshAfterShadows) renderer.info.render.frame++
+  const shadows = renderer.shadowMap.enabled && renderer.shadowMap.needsUpdate
+  visibility.refresh(shadows)
+  visibility.refreshAfterShadows = shadows
+}
