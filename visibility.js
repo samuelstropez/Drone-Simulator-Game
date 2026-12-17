@@ -6,6 +6,7 @@ function prepareVisibility(scene, camera, sun) {
   const projection = new T.Matrix4()
   const local = new T.Matrix4()
   const box = new T.Box3()
+  let range = 3200
   const batches = []
   const streams = []
   const previous = new T.Vector3(Infinity, 0, 0)
@@ -25,11 +26,18 @@ function prepareVisibility(scene, camera, sun) {
       continue
     }
     if (
-      mesh.count < 180 ||
+      (mesh.count < 180 && !mesh.userData.maxDistance) ||
       mesh.count !== mesh.instanceMatrix.count ||
       mesh.material.transparent ||
       mesh.morphTexture
     )
+      continue
+    // Atlas rectangles and any other per-instance channels must travel
+    // with their transform. Only one-to-one attributes may be repacked.
+    const custom = Object.values(mesh.geometry.attributes).filter(
+      a => a.isInstancedBufferAttribute,
+    )
+    if (custom.some(a => a.meshPerAttribute !== 1 || a.count !== mesh.count))
       continue
     // Static meshes keep their original bounding sphere for Three's own
     // frustum test, even when a previous frame submitted zero instances.
@@ -42,20 +50,25 @@ function prepareVisibility(scene, camera, sun) {
       local.premultiply(mesh.matrixWorld)
       box.copy(mesh.geometry.boundingBox).applyMatrix4(local)
       const e = local.elements
-      const key = Math.floor(e[12] / 80) * 10000 + Math.floor(e[14] / 80)
+      // Bin small fittings separately from large silhouettes so we can
+      // discard distant sub-pixel detail without losing an entire block.
+      const extent = Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z)
+      const detail = extent < 1.2 ? 0 : extent < 6 ? 1 : 2
+      const stride = [24, 56, 100][detail]
+      const key = 3 * (Math.floor(e[12] / stride) * 10000 + Math.floor(e[14] / stride)) + detail
       if (!cells.has(key))
-        cells.set(key, { bounds: new T.Box3(), ids: [], active: false })
+        cells.set(key, { bounds: new T.Box3(), ids: [], active: false, detail })
       const group = cells.get(key)
       group.bounds.union(box)
       group.ids.push(i)
     }
-    if (cells.size < 2) continue
+    if (cells.size < 2 && !mesh.userData.maxDistance) continue
     const groups = [...cells.values()]
-    const attributes = [mesh.instanceMatrix, mesh.instanceColor].filter(Boolean)
+    const attributes = [mesh.instanceMatrix, mesh.instanceColor, ...custom].filter(Boolean)
     const packed = attributes.map((attribute) => {
       const src = attribute.array,
         stride = attribute.itemSize
-      const ordered = new Float32Array(src.length)
+      const ordered = new src.constructor(src.length)
       let cursor = 0
       for (const group of groups) {
         group.first = cursor
@@ -73,6 +86,10 @@ function prepareVisibility(scene, camera, sun) {
       delete group.ids
       group.sphere = group.bounds.getBoundingSphere(new T.Sphere())
       group.sphere.radius += 4
+      group.range = Math.min(
+        mesh.userData.maxDistance ?? Infinity,
+        [190, 690, Infinity][group.detail],
+      )
     }
     batches.push({ mesh, groups, packed, initial: true })
     counters.total += n
@@ -128,7 +145,7 @@ function prepareVisibility(scene, camera, sun) {
         // Leave a conservative margin for small camera turns between refreshes.
         const distance = sphere.center.distanceTo(camera.position)
         const radius = sphere.radius + distance * 0.023
-        let keep = distance - sphere.radius < 3200
+        let keep = distance - sphere.radius < Math.min(range, group.range)
         if (keep)
           for (const plane of cameraVolume.planes) {
             if (plane.distanceToPoint(sphere.center) < -radius) {
@@ -169,5 +186,9 @@ function prepareVisibility(scene, camera, sun) {
       counters.submitted += mesh.count
     }
   }
-  return { refresh, counters }
+  function setDistance(metres) {
+    range = metres
+    aspect = 0
+  }
+  return { refresh, counters, setDistance }
 }

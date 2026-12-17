@@ -1,0 +1,11 @@
+{
+  "name": "skylark-london",
+  "version": "0.6.0",
+  "private": true,
+  "description": "London drone flight and time trials with Three.js",
+  "scripts": {
+    "start": "python -m http.server 3000 --bind 0.0.0.0",
+    "test": "node tests/visibility.cjs && python tests/smoke.py",
+    "benchmark": "python tests/benchmark.py"
+  }
+}
