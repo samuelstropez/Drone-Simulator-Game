@@ -36,7 +36,7 @@ Start with Native. Ultra uses 1.5× viewport resolution up to 4K, sharper obliqu
 - `style.css` styles the interface.
 - `game.js` runs controls, physics, camera, map, course and graphics settings.
 - `visibility.js` groups static objects by location for rendering.
-- `world.js` builds the environment, drone and animated characters.
+- `js/` groups the renderer effects, city, drone and animated characters by subsystem.
 
 ## Flight area
 
@@ -46,7 +46,7 @@ For a skyline view, start **Free flight** and press **F**. Drag to turn, hold **
 
 ## How to play
 
-Open `index.html` in a desktop browser, or right-click it in VS Code and select **Open with Live Server** if you have the extension installed. The repository version loads Three.js from a CDN. The offline ZIP bundles it locally.
+Open `index.html` in a desktop browser, or right-click it in VS Code and select **Open with Live Server** if you have the extension installed. The local Three.js r160 distribution includes its MIT licence in `vendor/`. No downloads are needed to fly.
 
 Choose a mode from the start screen.
 

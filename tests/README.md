@@ -1,5 +1,7 @@
 # Browser checks
 
+The runner serves the game from an ephemeral loopback port. For managed Chromium on Linux use `CHROME_BIN=/usr/bin/chromium SOFTWARE_GL=1 python tests/smoke.py`. Run `node tests/visibility.cjs` for the distance and shop atlas regression.
+
 Run these commands from the project root with Python installed.
 
 ```sh

@@ -4,6 +4,21 @@ import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+import atexit
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+def serve(directory):
+    server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(directory)))
+    Thread(target=server.serve_forever, daemon=True).start()
+    atexit.register(server.shutdown)
+    return 'http://127.0.0.1:%d/' % server.server_port
+
 def launch(w):
     options = {}
     if os.getenv('CHROME_BIN'):
@@ -20,7 +35,7 @@ def page_for(browser):
     page.add_init_script('window.requestAnimationFrame=()=>0')
     if os.getenv('THREE_JS'):
         page.route('**/three.min.js',lambda r:r.fulfill(path=os.environ['THREE_JS']))
-    page.goto((Path.cwd()/'index.html').as_uri())
+    page.goto(serve(Path.cwd()), timeout=60000)
     assert not errors, errors
     return page, errors
 
