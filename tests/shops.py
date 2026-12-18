@@ -32,6 +32,26 @@ with sync_playwright() as w:
       return [aisles, blockedChecks]
     }""")
     assert checks == [50, 400], checks
+    # A single kilometre-scale terrain triangle used to occlude the wooden
+    # floor on this turn. Sample the actual opaque pixels below the drone.
+    page.set_viewport_size(dict(width=512, height=288))
+    pixels = page.evaluate("""()=>{
+      start(false)
+      weather.setHour(12)
+      time=14.7
+      const gl=renderer.getContext()
+      const result=[]
+      for (const [x,y,angle] of [[14,1.9,1.13],[13.5,1.8,2.07]]) {
+        p.set(x,y,16);yaw=angle;pitch=-.09
+        draw()
+        const rgba=new Uint8Array(4)
+        gl.readPixels(256,20,1,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba)
+        result.push([...rgba])
+      }
+      return result
+    }""")
+    assert all(r>b+20 for r,g,b,a in pixels),pixels
+    print("Floor survived both camera angles",pixels)
     assert not errors, errors
     print('50 shop aisles, 400 fixture and shell collisions and both course crossings passed.')
     browser.close()

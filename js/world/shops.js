@@ -327,6 +327,9 @@ function addShops() {
   })
   const light = new T.MeshBasicMaterial({ color: 0xffecc4 })
   const board = new T.PlaneGeometry()
+  // A dedicated horizontal surface keeps the floor UVs and instance buffer
+  // separate from wall/fitting batches as the camera turns inside a shop.
+  const floorTile = new T.PlaneGeometry().rotateX(-Math.PI/2)
   const fittings = new T.MeshLambertMaterial()
   const round = new T.MeshPhongMaterial({ shininess: 24, specular: 0x393635 })
   const foliage = new T.MeshLambertMaterial()
@@ -733,7 +736,7 @@ function addShops() {
           }
         }
       }
-      box(18.5, 0.025, 0, 19, 0.05, 15.8, 0xffffff, false, oak)
+      box(18.5, 0.05, 0, 19, 1, 15.8, 0xffffff, false, oak)
       for (const s of [-1, 1])
         box(18.5 + s * 8, 0.065, 0, 1.76, 0.02, 3.66, 0x473c32)
       box(18.5, 4.146, 0, 18.9, 0.02, 15.6, 0xf2ddba)
@@ -742,7 +745,7 @@ function addShops() {
     color = new T.Color()
   for (const [material, list] of groups) {
     const mesh = new T.InstancedMesh(
-      details.get(material) ?? (list[0][5] === 0 ? board : cube),
+      material === oak ? floorTile : details.get(material) ?? (list[0][5] === 0 ? board : cube),
       material,
       list.length,
     )

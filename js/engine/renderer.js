@@ -8,8 +8,11 @@ function createDisplay() {
   const lens = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2)
   const material = new T.ShaderMaterial({
     uniforms: {
-      source: { value: null }, pixel: { value: new T.Vector2() },
-      motion: { value: smear }, glow: { value: false }, grade: { value: false },
+      source: { value: null },
+      pixel: { value: new T.Vector2() },
+      motion: { value: smear },
+      glow: { value: false },
+      grade: { value: false },
     },
     vertexShader: `
       varying vec2 coord;
@@ -42,36 +45,58 @@ function createDisplay() {
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
       }`,
-    depthTest: false, depthWrite: false,
+    depthTest: false,
+    depthWrite: false,
   })
   pass.add(new T.Mesh(new T.PlaneGeometry(2, 2), material))
-  let target, lastYaw = 0, lastPitch = 0
+  let target,
+    lastYaw = 0,
+    lastPitch = 0
   const nativeAA = renderer.getContext().getContextAttributes().antialias
   function resize() {
-    const fit = Math.min(3840 / innerWidth, 2160 / innerHeight, max / Math.max(innerWidth,innerHeight))
-    const scale = settings.scale === 4 ? fit : Math.min(fit, settings.scale * Math.min(devicePixelRatio, 2))
+    const fit = Math.min(
+      3840 / innerWidth,
+      2160 / innerHeight,
+      max / Math.max(innerWidth, innerHeight),
+    )
+    const scale =
+      settings.scale === 4
+        ? fit
+        : Math.min(fit, settings.scale * Math.min(devicePixelRatio, 2))
     renderer.setSize(innerWidth * scale, innerHeight * scale, false)
     renderer.getDrawingBufferSize(size)
     cam.aspect = innerWidth / innerHeight
     cam.updateProjectionMatrix()
     material.uniforms.pixel.value.set(1 / size.x, 1 / size.y)
-    const post = settings.bloom || settings.grade || settings.motion || nativeAA !== settings.aa
-    const samples = settings.aa && renderer.capabilities.isWebGL2 ? Math.min(4,renderer.capabilities.maxSamples) : 0
+    const post =
+      settings.bloom ||
+      settings.grade ||
+      settings.motion ||
+      nativeAA !== settings.aa
+    const samples =
+      settings.aa && renderer.capabilities.isWebGL2
+        ? Math.min(4, renderer.capabilities.maxSamples)
+        : 0
     if (target && (!post || samples !== target.samples)) {
       target.dispose()
       target = null
       material.uniforms.source.value = null
     }
     if (post) {
-      if (!target) target = new T.WebGLRenderTarget(size.x,size.y,{ samples, colorSpace:T.SRGBColorSpace })
-      target.setSize(size.x,size.y)
+      if (!target)
+        target = new T.WebGLRenderTarget(size.x, size.y, {
+          samples,
+          colorSpace: T.SRGBColorSpace,
+        })
+      target.setSize(size.x, size.y)
       material.uniforms.source.value = target.texture
     }
   }
   function apply() {
     resize()
     visibility.setDistance(settings.range)
-    const shadows = renderer.shadowMap, shadow = sunlight.shadow
+    const shadows = renderer.shadowMap,
+      shadow = sunlight.shadow
     const resolution = Math.min(max, settings.shadow || 512)
     if (resolution !== shadow.mapSize.x || !settings.shadow) {
       shadow.map?.dispose()
@@ -80,8 +105,11 @@ function createDisplay() {
     }
     shadows.enabled = !!settings.shadow
     shadows.needsUpdate = true
-    const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), settings.texture)
-    world.traverse(o => {
+    const anisotropy = Math.min(
+      renderer.capabilities.getMaxAnisotropy(),
+      settings.texture,
+    )
+    world.traverse((o) => {
       const tex = o.material?.map
       if (tex && tex.anisotropy !== anisotropy) {
         tex.anisotropy = anisotropy
@@ -97,10 +125,11 @@ function createDisplay() {
       renderer.setRenderTarget(null)
       material.uniforms.glow.value = settings.bloom
       material.uniforms.grade.value = settings.grade
-      smear.set(yaw - lastYaw, lastPitch - pitch).multiplyScalar(
-        running && settings.motion && dt ? .0018 / dt : 0,
-      ).clampLength(0,.009)
-      renderer.render(pass,lens)
+      smear
+        .set(yaw - lastYaw, lastPitch - pitch)
+        .multiplyScalar(running && settings.motion && dt ? 0.0018 / dt : 0)
+        .clampLength(0, 0.009)
+      renderer.render(pass, lens)
     }
     lastYaw = yaw
     lastPitch = pitch

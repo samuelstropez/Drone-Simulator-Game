@@ -10,11 +10,11 @@ views = {
     'bridge': 'visit(2);weather.setHour(16.5)',
     'eye': 'visit(4)',
     'canary-wharf': 'visit(5);weather.setHour(14.75)',
-    'rain': """start(false);p.set(4.9,2,64);pitch=-.08;yaw=-.15;
+    'rain': """start(false);p.set(0,3,73);pitch=-.07;yaw=.035;
         weather.setWeather('downpour');weather.setHour(19.55);time=15""",
     'interior': """start(false);weather.setWeather('clear');weather.setHour(12);
         p.set(14,1.85,0);yaw=1.1;pitch=-.08;time=15""",
-    'crowd': """start(false);p.set(4,1.66,55);pitch=-.12;yaw=-.35;
+    'crowd': """start(false);p.set(125,1.77,-550);pitch=-.07;yaw=1.13;
         weather.setHour(12);time=16.3;settings.firstPerson=true""",
     'aerial': """start(false);settings.firstPerson=false;p.set(-170,390,180);
         pitch=-.64;yaw=.48;weather.setHour(15.5)""",

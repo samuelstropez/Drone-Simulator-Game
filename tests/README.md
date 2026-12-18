@@ -1,31 +1,29 @@
-# Browser checks
+# Running the SKYLARK checks
 
-The runner serves the game from an ephemeral loopback port. For managed Chromium on Linux use `CHROME_BIN=/usr/bin/chromium SOFTWARE_GL=1 python tests/smoke.py`. Run `node tests/visibility.cjs` for the distance and shop atlas regression.
-
-Run these commands from the project root with Python installed.
+Use a recent Node.js release, Python 3 and Playwright. From the repository root run the following commands.
 
 ```sh
 python -m pip install playwright
 python -m playwright install chromium
-python tests/smoke.py
-python tests/benchmark.py
+npm test
+npm run test:runtime
+npm run benchmark
+npm run gallery
 ```
 
-The smoke test exercises mouse steering, levelling, pause and resume, landmark jumps, crowd capacity at 225 positions and all ten checkpoints. The course test drives the simulation with W and automatic aiming.
+The game has no npm runtime dependencies. Tests use Node's built-in assertion library and Python Playwright. In an environment with a system Chromium and software WebGL, set `CHROME_BIN=/usr/bin/chromium` and `SOFTWARE_GL=1` for the commands above. On Windows use `$env:CHROME_BIN` only if you need to override Playwright's installation. Tests serve the current directory on an ephemeral loopback port.
 
-The benchmark samples eight fixed views at 960 × 540. It reports Three.js geometry submissions and calls on the main pass after warm-up. It does not measure frame rate, GPU time or the cost of refreshing reflection or shadow maps. Supply CAPTURE_DIR for screenshots, CHROME_BIN for an existing Chromium binary, or THREE_JS for a local copy of the pinned library.
+## What each check covers
 
-## Eight-view comparison
+| Command | Coverage |
+| --- | --- |
+| `npm run test:logic` | Static instance compaction, texture coordinates, distance controls, landmark clearances, collision and flight maths, atmospheric cycle and road simulation |
+| `npm run test:browser` | Audio signal, shops, pedestrian itineraries, keys, camera, pause, 225 crowd positions, 31 gates, presets, map, local saves, photo downloads and collectibles |
+| `npm run test:runtime` | Live animation loop, takeoff and pause, rendering option changes, timed flyover and return to the paused flight |
+| `npm run benchmark` | Main-pass calls and triangles in eight 960 × 540 views. No timing assertions |
+| `python tests/frame_cost.py` | Six serialised frames after two warm-ups. Pixel readback forces completion and affects timing |
+| `npm run gallery` | Thirteen actual game views, including map and menu, at 1280 × 720 |
 
-Chromium with software WebGL at 960 × 540. The results count triangles submitted in the sampled main pass and exclude extra reflection capture work.
+All browser checks except the runtime check stop automatic animation and control time explicitly. The race tests use real simulation steps with automatic steering. For manual play, also check pointer lock, drag fallback, sound mix, camera shake and readability. A scripted run alone cannot validate those qualities.
 
-| View | Living London | London in motion |
-| --- | ---: | ---: |
-| Street | 1,009,058 | 699,018 |
-| Palace | 715,188 | 547,256 |
-| Bridge | 498,958 | 157,578 |
-| Abbey | 687,616 | 248,192 |
-| Eye | 519,670 | 153,258 |
-| Aerial | 790,408 | 613,414 |
-| Shop | 920,224 | 495,636 |
-| Outskirts | 479,282 | 95,442 |
+Set `CAPTURE_DIR` to redirect images. For selected gallery views set `VIEWS=menu,street,bridge`. Older CDN-based revisions can use `THREE_JS` with an absolute path to `vendor/three.min.js`. See [performance results](../docs/PERFORMANCE.md) and [test results](../docs/TEST_RESULTS.md).
