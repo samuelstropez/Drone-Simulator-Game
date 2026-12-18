@@ -1,42 +1,202 @@
-<!doctype html> <meta charset="utf-8" /><title>Skylark • Thames Run</title>
-<link rel="stylesheet" href="style.css" />
-
-<aside>
-  <b id="stage">SKYLARK / LONDON</b>
-  <h2 id="goal">Thames Run</h2>
-  <span id="nav"></span>
-</aside>
-<canvas id="map" width="420" height="420"></canvas>
-<footer id="stats"></footer>
-<div id="dot"></div>
-<section id="menu">
-  <b>04 &nbsp; / &nbsp; LONDON • AFTER DARK</b>
-  <h1>SKYLARK</h1>
-  <div id="result">Fly the gold rings from the high street to the river.</div>
-  <p>
-    Drag to aim · W flies where you look · S reverses<br />
-    A / D slide · Space levels out · Shift boosts<br />
-    Scroll to zoom · R resets · Esc pauses
-  </p>
-  <button id="go">Start run ▶</button><button id="free">Free flight</button>
-  <select id="quality">
-    <option value="1">Native</option>
-    <option value=".65">Smooth</option>
-    <option value="2">Ultra</option>
-    <option value="4">4K target</option></select
-  ><button id="light">N · Daylight</button>
-  <div id="places">
-    <button data-site="1">1 · Westminster</button
-    ><button data-site="2">2 · Tower Bridge</button
-    ><button data-site="3">3 · Abbey</button>
-    <button data-site="4">4 · London Eye</button>
-  </div>
-  <div id="activities">
-    <button data-site="5">5 · Shopping</button>
-    <button data-site="6">6 · Football</button>
-    <button data-site="7">7 · Dog walkers</button>
-  </div>
-</section>
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-<script src="world.js"></script>
-<script src="game.js"></script>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101722" />
+    <title>SKYLARK — London Drone Simulator</title>
+    <link rel="icon" href="assets/skylark.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-flight" viewBox="0 0 24 24">
+        <path d="m3 11 18-8-8 18-2.5-7.5z" />
+      </symbol>
+      <symbol id="i-race" viewBox="0 0 24 24">
+        <path d="M4 21V4m0 1c6-6 10 5 16-1v10c-6 6-10-5-16 1" />
+      </symbol>
+      <symbol id="i-map" viewBox="0 0 24 24">
+        <path d="m2 5 7-2 6 3 7-2v15l-7 2-6-3-7 2zM9 3v15m6 3V6" />
+      </symbol>
+      <symbol id="i-prefs" viewBox="0 0 24 24">
+        <path d="M2 6h7m4 0h9M2 18h10m4 0h6M2 12h2m4 0h14" />
+        <circle cx="11" cy="6" r="2" />
+        <circle cx="6" cy="12" r="2" />
+        <circle cx="14" cy="18" r="2" />
+      </symbol>
+      <symbol id="i-keys" viewBox="0 0 24 24">
+        <rect x="1" y="5" width="22" height="14" rx="2" />
+        <path
+          d="M5 9h.2m4 0h.2m4 0h.2m4 0h.2M5 12h.2m4 0h.2m4 0h.2m4 0h.2M8 15h8"
+        />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 16v-5m0-3v-.1" />
+      </symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24">
+        <path d="M20 10q0 5-8 12Q4 15 4 10a8 8 0 1 1 16 0" />
+        <circle cx="12" cy="10" r="2.5" />
+      </symbol>
+      <symbol id="i-cloud" viewBox="0 0 24 24">
+        <path d="M5 19a4 4 0 0 1 0-8 7 7 0 0 1 14-1 4.5 4.5 0 0 1 0 9z" />
+      </symbol>
+      <symbol id="i-arc" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24">
+        <path d="M2 12h19m-7-7 7 7-7 7" />
+      </symbol>
+    </svg>
+    <main id="menu">
+      <div id="home">
+        <div class="brand">
+          <img alt="" src="assets/skylark.svg" /><span>SKYLARK</span>
+        </div>
+        <button id="weatherButton" data-panel="world">
+          <svg><use href="#i-cloud" /></svg><span id="forecast"></span
+          ><time id="clock"></time>
+        </button>
+        <section id="start">
+          <div id="eyebrow">London drone simulator</div>
+          <h1 id="title">SKYLARK</h1>
+          <p id="result" role="status"></p>
+          <nav id="primary" aria-label="Flight">
+            <button id="resume" hidden>
+              <svg><use href="#i-flight" /></svg>Resume flight
+            </button>
+            <button id="free">
+              <svg><use href="#i-flight" /></svg>Free flight
+            </button>
+            <button data-panel="challenges">
+              <svg><use href="#i-race" /></svg>Challenges
+            </button>
+            <button id="openMap">
+              <svg><use href="#i-map" /></svg>Flight map
+            </button>
+          </nav>
+          <nav id="secondary" aria-label="Options">
+            <button data-panel="settings">
+              <svg><use href="#i-prefs" /></svg>Settings
+            </button>
+            <button data-panel="controls">
+              <svg><use href="#i-keys" /></svg>Controls
+            </button>
+            <button data-panel="credits">
+              <svg><use href="#i-info" /></svg>Credits
+            </button>
+          </nav>
+        </section>
+        <div id="menuFoot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span
+          ><span><kbd>Enter</kbd> Select</span>
+        </div>
+        <div id="scenes">
+          <button id="prev" aria-label="Previous view">
+            <svg class="reverse"><use href="#i-arc" /></svg>
+          </button>
+          <button id="here" title="Start free flight at this view">
+            <svg><use href="#i-pin" /></svg><span id="viewName"></span>
+          </button>
+          <button id="next" aria-label="Next view">
+            <svg><use href="#i-arc" /></svg>
+          </button>
+        </div>
+      </div>
+      <section id="panel" hidden>
+        <header>
+          <button id="back">
+            <svg class="reverse"><use href="#i-next" /></svg>Back</button
+          ><small>SKYLARK &nbsp; / &nbsp; LONDON</small>
+        </header>
+        <h2 id="panelTitle"></h2>
+        <nav id="tabs" aria-label="Settings categories"></nav>
+        <div id="fields"></div>
+        <button id="light" hidden>N · Night</button>
+      </section>
+    </main>
+    <section id="hud" hidden aria-label="Telemetry">
+      <div id="objective">
+        <small id="stage"></small>
+        <h2 id="goal"></h2>
+        <div id="nav"></div>
+      </div>
+      <canvas width="720" height="88" id="compass"></canvas>
+      <div id="dot"></div>
+      <div id="marker" hidden></div>
+      <footer id="stats">
+        <span><strong id="speed"></strong> KM/H</span
+        ><span><strong id="height"></strong> M ALT</span
+        ><small id="fpsReadout"></small>
+      </footer>
+      <div id="radar">
+        <canvas id="map" width="420" height="420"></canvas><kbd>M</kbd>
+      </div>
+      <div id="toast" role="status"></div>
+    </section>
+    <section id="chart" hidden>
+      <aside>
+        <button id="return">
+          <svg class="reverse"><use href="#i-next" /></svg>Back
+        </button>
+        <h2>Flight map</h2>
+        <p>
+          Click the map to set a waypoint. Drag to pan. Select a place to start
+          free flight there.
+        </p>
+        <div id="places"></div>
+        <button id="clearPin">Clear waypoint</button>
+      </aside>
+      <div id="chartArea">
+        <canvas id="fullmap" aria-label="Interactive flight area"></canvas>
+        <div id="zoom">
+          <button id="plus" aria-label="Zoom in">+</button
+          ><button id="minus" aria-label="Zoom out">−</button
+          ><button id="centre" aria-label="Centre view">
+            <svg><use href="#i-flight" /></svg>
+          </button>
+        </div>
+        <small id="mapCaption"></small>
+      </div>
+    </section>
+    <div id="benchmark" hidden role="status"></div>
+    <div id="loading">
+      <img alt="" src="assets/skylark.svg" /><small>Preparing London</small>
+    </div>
+    <script>
+      // Loading errors must remain readable even when no WebGL canvas exists.
+      window.addEventListener('error', function reportBootFailure() {
+        const screen = document.getElementById('loading')
+        if (!screen.hidden) {
+          screen.querySelector('small').textContent =
+            'Could not start SKYLARK. Check WebGL hardware acceleration and the extracted game files, then reload.'
+        }
+      })
+    </script>
+    <script src="vendor/three.min.js"></script>
+    <script src="js/engine/sky.js"></script>
+    <script src="js/world/river.js"></script>
+    <script src="js/world/city.js"></script>
+    <script src="js/world/shops.js"></script>
+    <script src="js/world/street.js"></script>
+    <script src="js/ai/pedestrians.js"></script>
+    <script src="js/world/landmarks.js"></script>
+    <script src="js/drone/model.js"></script>
+    <script src="js/engine/lighting.js"></script>
+    <script src="js/ai/traffic.js"></script>
+    <script src="visibility.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/world/districts.js"></script>
+    <script src="js/world/locations.js"></script>
+    <script src="js/engine/weather.js"></script>
+    <script src="js/engine/audio.js"></script>
+    <script src="js/drone/flight.js"></script>
+    <script src="js/engine/collision.js"></script>
+    <script src="js/engine/renderer.js"></script>
+    <script src="js/exploration.js"></script>
+    <script src="js/challenges.js"></script>
+    <script src="js/ui/map.js"></script>
+    <script src="js/ui/hud.js"></script>
+    <script src="js/ui/menus.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>
