@@ -1,77 +1,97 @@
-# Skylark — Drone Simulator Game
+# SKYLARK · London Drone Simulator
 
-Fly a drone with a third-person chase camera through a stylised London riverside district. Slip through shop doorways, skim past red double-deckers and climb above the Thames for a view of the clock tower and observation wheel.
+Fly above Westminster at sunset, weave through a bookshop and skim the Thames under the lights of Tower Bridge. Free flight has no timer. Four optional courses, a photography challenge and five hidden tokens offer reasons to explore.
 
-## London in motion
+[![SKYLARK main menu overlooking the South Bank](docs/gallery/menu.jpg)](docs/gallery/README.md)
 
-New shopfronts, brick and glass detailing, street lighting, riverside reflections, traffic and crowd routes build on Living London. Look for the bus stops along the high street and fly across Westminster Bridge. Smooth uses a lower-cost river shader. Higher presets refresh a mirrored view near the Thames.
+**[Gameplay gallery](docs/gallery/README.md) · [Test results](docs/TEST_RESULTS.md) · [Performance](docs/PERFORMANCE.md) · [Known issues](docs/KNOWN_ISSUES.md) · [Roadmap](docs/ROADMAP.md)**
 
-The city is fictional. Vehicles and crowds follow scripted paths, so they may overlap. Moving vehicles are decorative. The performance tests in [tests](tests/README.md) measure submitted geometry in fixed views. Actual frame rates depend on hardware and settings.
+This is a playable development build. One unit represents one metre within a 4.6 km square. The city is a compressed, hand-placed interpretation of London. It uses no surveyed map, live traffic feed or real-world navigation data.
 
-## Living London
+## Start flying
 
-Hold **W** and drag with the left mouse button to steer. Aim above the horizon to climb or below it to descend. **Space** levels the camera. Release W to hover. You can still use the arrow keys for a vertical lift or descent.
+Download the [development ZIP](https://github.com/samuelstropez/Drone-Simulator-Game/archive/refs/heads/feature/skylark-flight-deck.zip), extract it completely and open `index.html` in a WebGL-enabled desktop browser. The game bundles Three.js and the fonts. For consistent browser storage and mouse capture, serve it locally.
 
-Press **N** to switch between daylight and night. The night view features a violet London Eye, floodlit Westminster, riverside lamps and animated reflections.
+### VS Code
 
-### Life around the city
+```sh
+git clone --branch feature/skylark-flight-deck https://github.com/samuelstropez/Drone-Simulator-Game.git
+cd Drone-Simulator-Game
+code .
+```
 
-Choose Free flight and explore. Visit the counters along the high street, follow joggers on the embankment or look for striped canopies selling produce, flowers and books on the wider streets. Football games take place in neighbourhood parks as well as Parliament Square. People walk dogs, take pictures by the water and wait near buses. No activity selection is required.
+In VS Code, choose **Terminal → New Terminal** and run `npm start` with Python and npm installed. Alternatively, run `py -m http.server 3000 --bind 127.0.0.1` on Windows or `python3 -m http.server 3000 --bind 127.0.0.1` on macOS or Linux. Visit [localhost:3000](http://localhost:3000). There is no compilation step.
 
-The city generator places pedestrian routes using block and pavement boundaries. Nearby routes are animated according to elapsed game time. Distant pedestrians use simpler models, and the game limits the number drawn at once. Routes are scripted, so people may occasionally overlap. Cars and taxis on the bridges and outer roads are scenery without collision physics.
+For an existing clone with a clean working tree, run the following.
 
-## Exploring Westminster
+```sh
+git fetch origin
+git switch feature/skylark-flight-deck
+git pull --ff-only origin feature/skylark-flight-deck
+```
 
-Select a landmark on the menu or use the number keys during free flight. Fly alongside the Palace of Westminster and Big Ben, cross Parliament Square to the abbey, or fly between the twin towers of Tower Bridge. Ferries travel the Thames. Landmark exteriors and the street layout are artistic approximations.
+### First flight
 
-The chase camera moves closer when a wall is behind the drone. Scroll to change its distance. The drone briefly disappears from view in very tight spaces.
-
-### Graphics
-
-Start with Native. Ultra uses 1.5× viewport resolution up to 4K, sharper oblique textures and a 4096-pixel shadow map where supported. The 4K target fits the window aspect ratio within 3840 × 2160. The browser requests a high-performance graphics adapter. Check the FPS readout while flying to choose a setting for your hardware.
-
-### Project files
-
-- `index.html` contains the game menu and heads-up display.
-- `style.css` styles the interface.
-- `game.js` runs controls, physics, camera, map, course and graphics settings.
-- `visibility.js` groups static objects by location for rendering.
-- `js/` groups the renderer effects, city, drone and animated characters by subsystem.
-
-## Flight area
-
-The 4.6 km × 4.6 km flight area uses one world unit per metre. Its London-inspired layout is fictional. Explore 50 shops along the starting street, watch 56 animated pedestrians and follow the river to the observation wheel. The wider skyline uses buildings with solid exteriors.
-
-For a skyline view, start **Free flight** and press **F**. Drag to turn, hold **Shift + W** to cover longer distances and press **R** to return to street level. Select **Smooth** if rendering slows down. The 4K option sets a resolution target and does not guarantee a frame rate.
-
-## How to play
-
-Open `index.html` in a desktop browser, or right-click it in VS Code and select **Open with Live Server** if you have the extension installed. The local Three.js r160 distribution includes its MIT licence in `vendor/`. No downloads are needed to fly.
-
-Choose a mode from the start screen.
-
-- **Start run** launches the timed Thames Run. Fly through 10 gold rings in order and try to beat your best time. The gold marker on the minimap shows the next target. Check the top-left panel to see how far to climb or descend.
-- **Free flight** lets you explore at your own pace without a timer or checkpoints.
+1. Choose **Free flight**. Hold **W** and drag the mouse upwards to climb. Release W to brake and hover. A click without dragging captures the cursor where supported.
+2. Press **M** to open the map. Drag to pan, scroll to zoom and click the map to place a waypoint. Press M again to return. Selecting a named location starts a new free flight, including if you were racing.
+3. Press **4** for a night view of the Eye. Press **V** for the gimbal view and **P** to save a HUD-free PNG of the scene. Press **N** to switch to midday.
+4. From the pause menu select **Settings → World** for manual time, the 24-minute day cycle and nine conditions, from clear sky to thunderstorms.
 
 ## Controls
 
 | Input | Action |
 | --- | --- |
-| W / S | Fly along the viewing direction / reverse |
-| Space | Level the view |
-| N | Toggle night lighting |
-| A / D | Slide left / right without turning |
-| ↑ / ↓ | Climb / descend |
-| ← / → | Turn left / right |
-| Hold the left mouse button and drag | Turn and look up or down |
-| Hold Shift while moving | Boost speed |
-| Release movement keys | Slow to a hover |
-| Mouse wheel | Zoom the chase camera |
-| 1 / 2 / 3 | Visit Westminster, Tower Bridge or the abbey during free flight |
-| 4 | London Eye at night |
-| F | Jump to the aerial viewpoint in free flight |
-| R | Return to the last checkpoint, or the starting position in free flight |
-| Esc | Pause or resume |
+| W / S | Fly along the viewing direction, including pitch, or reverse |
+| A / D | Strafe left or right |
+| Mouse drag / click | Aim / capture cursor if enabled |
+| ↑ / ↓ | Climb / descend independently of aim |
+| ← / → | Rotate |
+| Shift / Space | Boost / level aim |
+| Mouse wheel | Change chase distance or map zoom |
+| V / H | Toggle first-person view / hide or restore the HUD |
+| R | Respawn at the start or the previous gate |
+| F | Aerial viewpoint in free flight |
+| M / Esc | Open or close the map / back, pause or resume |
+| N | Switch between night and daylight |
+| P | Download a photo in free flight |
+| 0 / 1 / 2 / 3 / 4 | High Street, Westminster, Tower Bridge, Westminster Abbey, London Eye at night |
+| 5 / 6 / 7 / 8 / 9 | Canary Wharf, St Paul’s, Tower of London, Trafalgar Square, Tate Modern |
 
-**First flight tip** — Fly straight through the first ring, then turn right towards the shop entrance. Stay at about 2 metres and use A or D to line up with the doorway before flying through.
+The map also offers Millennium Bridge, Battersea Power Station, Buckingham Palace, the Shard and the Gherkin. **Arcade** stabilises quickly and cancels gusts. **Simulation** adds drag, gravity, wind correction, bank and thrust limits with velocity assistance. Mouse sensitivity, vertical inversion, capture, paint and sound levels are adjustable.
 
+## What to try
+
+- **Street life.** Follow pedestrians through crossings and shopping arcades, watch buses queue and stop on High Street, or visit the Eye plaza in rain. Walkers, vehicles and ferries have distinct sound cues.
+- **Interiors.** Fly through 50 two-sided shops with ten themes, including records, books, electronics, coffee and fresh food. Stay near the middle of a doorway at about 2 m to avoid furniture.
+- **Courses.** Thames Run, Market Express, Tower Sprint and Low Tide contain 31 gates altogether. Difficulty changes the gate radius for new runs. Low Tide resets you to the previous gate above 12 m. The clock keeps running after a reset.
+- **Logbook.** Finish a course to unlock Arctic blue. Discover five locations to unlock Orchid. Frame Elizabeth Tower, Tower Bridge and the London Eye from 50–420 m and press P. Look under **Challenges** for the next hidden token hint.
+- **Local saves.** Best simulation times by route and difficulty, discoveries, photo credits, collected tokens and preferences persist in this browser and origin when local storage is allowed. Photos go to the browser's download destination. An active flight is not restored after a reload.
+
+## Graphics and hardware
+
+Use a desktop keyboard, mouse and a recent browser with hardware-accelerated WebGL 2 and Web Audio. Chromium was exercised in automated tests. Driver and browser support determine available features.
+
+Start on **High** at 1080p. **Low** reduces resolution, density and draw distance and disables shadow maps and mirrored water. **Medium** enables shadows. **Ultra** increases resolution, texture filtering and reflections. **Cinematic** fits the viewport within 3840 × 2160. Individual changes yield **Custom**. **Settings → Graphics → Run benchmark** samples a 15-second river flyover after warm-up. See [performance](docs/PERFORMANCE.md) before interpreting the results. No RTX frame rate is guaranteed.
+
+## Architecture and development
+
+| Location | Responsibility |
+| --- | --- |
+| `index.html`, `style.css`, `js/ui/` | Menus, map projection, radar, compass and instruments |
+| `game.js`, `js/config.js` | Scene assembly, input, fixed physics substeps, settings and benchmark |
+| `js/drone/`, `js/engine/collision.js` | Quadcopter, controller, camera probes and 32 m collision index |
+| `js/world/` | Procedural blocks, landmarks, shops, street furniture, Thames and viewpoints |
+| `js/ai/` | Pedestrian schedules, crossing controller, traffic and instance pools |
+| `js/engine/`, `visibility.js` | Lighting, weather, audio, display and spatial instance compaction |
+| `js/challenges.js`, `js/exploration.js` | Gate rules, logbook, photo capture and tokens |
+| `tests/` | [Node and Playwright instructions](tests/README.md) |
+
+Classic scripts load in the order declared by the HTML to keep an extracted offline build playable without a bundler. See [development history](docs/DEVELOPMENT_LOG.md) and the [original design brief](GAME_SPECIFICATION.md) for context. The brief contains long-term goals beyond the current implementation.
+
+## Asset credits
+
+The models, textures, shaders, interface artwork and synthesised sounds are generated by repository code. The captures show the running simulation. There are no downloaded game assets, proprietary map tiles or imported recordings.
+
+- Three.js 0.160.0 is bundled under [MIT](vendor/three.LICENSE.txt).
+- The bundled Latin fonts are Manrope, Barlow Condensed and IBM Plex Mono from Fontsource, under the SIL Open Font License. Copyright and licence notices accompany each file in [assets/fonts](assets/fonts).
+- Those third-party licences apply to their respective assets. This update does not assign a licence to the repository owner's original work.
