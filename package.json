@@ -8,6 +8,8 @@
     "test": "npm run test:logic && npm run test:browser",
     "benchmark": "python tests/benchmark.py",
     "test:logic": "node tests/visibility.cjs && node tests/districts.cjs && node tests/flight.cjs && node tests/weather.cjs && node tests/traffic.cjs",
-    "test:browser": "python tests/audio.py && python tests/shops.py && python tests/pedestrian.py && python tests/smoke.py"
+    "test:browser": "python tests/audio.py && python tests/shops.py && python tests/pedestrian.py && python tests/smoke.py && python tests/experience.py",
+    "test:runtime": "python tests/runtime.py",
+    "gallery": "python tests/gallery.py"
   }
 }
